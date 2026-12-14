@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>سوق غدامس</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#c2561b">
+<style>
+:root{--bg:#faf6ef;--card:#fff;--tx:#2b2118;--mut:#7a6c5d;--pri:#c2561b;--on:#fff;--bd:#eadfce}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1713;--card:#2a231d;--tx:#f3ebe1;--mut:#b3a392;--pri:#e0773a;--on:#1c1713;--bd:#3c332a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;max-width:520px;margin-inline:auto;padding:env(safe-area-inset-top) 0 90px}
+a{color:var(--pri)}
+header{padding:18px 16px 8px}
+h1{margin:0;font-size:24px;color:var(--pri)}
+.sub{color:var(--mut);font-size:14px;margin-top:4px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 16px}
+.chip{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:20px;font-size:14px;white-space:nowrap;cursor:pointer}
+.chip.on{background:var(--pri);color:var(--on);border-color:var(--pri)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;margin:10px 16px;padding:14px}
+.store{display:flex;gap:12px;align-items:center;cursor:pointer}
+.ic{font-size:30px;width:56px;height:56px;display:grid;place-items:center;background:var(--bg);border-radius:12px;overflow:hidden;flex:none}
+.im{width:100%;height:100%;object-fit:cover}
+.th{width:52px;height:52px;border-radius:10px;object-fit:cover;flex:none}
+.store small{color:var(--mut);display:block;margin-top:3px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.price{color:var(--pri);font-weight:700}
+button{font:inherit;cursor:pointer}
+.add{background:var(--pri);color:var(--on);border:0;border-radius:10px;padding:6px 14px}
+.qty{display:flex;align-items:center;gap:10px}
+.qty .q{width:30px;height:30px;border-radius:50%;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+.back{background:none;border:0;color:var(--pri);padding:10px 16px;font-size:15px}
+.bar{position:fixed;bottom:0;left:0;right:0;max-width:520px;margin:auto;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg)}
+.cta{width:100%;background:var(--pri);color:var(--on);border:0;border-radius:14px;padding:14px;font-size:16px;font-weight:700;display:flex;justify-content:space-between}
+.cta.c{justify-content:center}
+input,textarea,select{width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;margin-top:8px}
+.steps{display:flex;flex-direction:column;gap:12px;margin-top:10px}
+.step{display:flex;gap:10px;align-items:center;color:var(--mut)}
+.step i{width:14px;height:14px;border-radius:50%;border:2px solid var(--bd);display:inline-block}
+.step.done{color:var(--tx)}.step.done i{background:var(--pri);border-color:var(--pri)}
+.note{font-size:13px;color:var(--mut);text-align:center;margin:16px}
+.err{color:var(--pri);font-size:14px;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="bar" id="bar" style="display:none"></div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInAnonymously,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,onSnapshot,query,where,writeBatch} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const cfg={apiKey:"AIzaSyD0ZHe0u-L1oCDT7ANNeM-6BUZkuUsvpGY",authDomain:"souq-ghadames.firebaseapp.com",projectId:"souq-ghadames",storageBucket:"souq-ghadames.firebasestorage.app",messagingSenderId:"193944781655",appId:"1:193944781655:web:753c15b305d8f5a3d8f412"};
+const app=initializeApp(cfg),auth=getAuth(app),db=getFirestore(app);
+const FEE=5,CATS=["مطاعم","بقالة","مخابز وحلويات","صيدليات","أخرى"],SL=["جديد","قيد التجهيز","جاهز بانتظار مندوب","في الطريق","تم التوصيل"],DOM="@souq-ghadames.app";
+let U=null,ROLE=null,STORES=[],ITEMS={},cat="الكل",cart={},view="home",order=null,ORD=[],STAFF=[],msg="",ownSel=null,D={c:CATS[0]},P={},conf=null,curS=null,OWNER_SET=null,A2=null;
+let uStores=null,uItems=null,uOrder=null,uOrders=null,uStaff=null;
+try{cart=JSON.parse(localStorage.getItem("sg_cart")||"{}")}catch(e){}
+
+const esc=x=>String(x==null?"":x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const okImg=u=>typeof u=="string"&&u.startsWith("data:image/");
+const pic=(u,c)=>okImg(u)?`<img class="${c}" src="${u}" alt="">`:"";
+const S=id=>STORES.find(x=>x.id==id);
+const save=()=>{try{localStorage.setItem("sg_cart",JSON.stringify(cart))}catch(e){}};
+const lines=()=>Object.values(cart);
+const count=()=>lines().reduce((a,l)=>a+l.q,0);
+const sub=()=>lines().reduce((a,l)=>a+l.q*l.p,0);
+const typing=()=>["INPUT","TEXTAREA","SELECT"].includes(document.activeElement&&document.activeElement.tagName);
+const sec=()=>A2||(A2=getAuth(initializeApp(cfg,"sec")));
+const shortId=id=>id.slice(-4).toUpperCase();
+function errm(e){const c=(e&&e.code)||"";if(c.includes("email-already"))return"اسم المستخدم مستخدم من قبل";if(c.includes("invalid-credential")||c.includes("wrong-password")||c.includes("user-not-found")||c.includes("invalid-login"))return"اسم المستخدم أو كلمة السر غير صحيحة";if(c.includes("permission"))return"ليست لديك صلاحية لهذا الإجراء";if(c.includes("weak-password"))return"كلمة السر ضعيفة (6 أحرف على الأقل)";if(c.includes("too-many"))return"محاولات كثيرة، انتظر قليلًا";return"حدث خطأ، حاول مرة أخرى"}
+const draw=()=>{if(view!="checkout"&&view!="track"&&!typing())render()};
+
+/* ---------- data ---------- */
+uStores=onSnapshot(collection(db,"stores"),q=>{STORES=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.ts-b.ts);draw()},()=>{});
+function subItems(sid){if(uItems)uItems();uItems=onSnapshot(collection(db,"stores",sid,"items"),q=>{ITEMS[sid]=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.ts-b.ts);draw()},()=>{})}
+function watchOrder(id){if(uOrder)uOrder();uOrder=onSnapshot(doc(db,"orders",id),s=>{if(s.exists()){order={id:s.id,...s.data()};if(view=="track")render()}},()=>{})}
+function startRole(){
+ [uOrders,uStaff].forEach(f=>f&&f());uOrders=uStaff=null;ORD=[];STAFF=[];
+ if(!ROLE)return;
+ if(ROLE.role=="store")uOrders=onSnapshot(query(collection(db,"orders"),where("sid","==",ROLE.sid)),q=>{ORD=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{});
+ if(ROLE.role=="driver")uOrders=onSnapshot(query(collection(db,"orders"),where("s",">=",2)),q=>{ORD=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{});
+ if(ROLE.role=="owner")uStaff=onSnapshot(query(collection(db,"roles"),where("role","==","driver")),q=>{STAFF=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{});
+}
+onAuthStateChanged(auth,async u=>{
+ U=u;ROLE=null;
+ if(!u){try{await signInAnonymously(auth)}catch(e){msg="تعذر الاتصال، تحقق من الإنترنت"}render();return}
+ if(!u.isAnonymous){try{const s=await getDoc(doc(db,"roles",u.uid));ROLE=s.exists()?s.data():null}catch(e){}}
+ startRole();render()});
+getDoc(doc(db,"meta","owner")).then(s=>{OWNER_SET=s.exists();if(view=="staff")render()}).catch(()=>{});
+
+/* ---------- images ---------- */
+function upl(cb){const i=document.createElement("input");i.type="file";i.accept="image/*";
+ i.onchange=()=>{const f=i.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,600/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);cb(c.toDataURL("image/jpeg",.72))};im.src=r.result};r.readAsDataURL(f)};i.click()}
+
+/* ---------- navigation ---------- */
+function go(v,s){view=v;if(s)curS=s;msg="";window.scrollTo(0,0);if(v=="store")subItems(s);render()}
+function route(){const h=location.hash;if(h=="#staff")view="staff";else if(view=="staff")view="home";render()}
+window.addEventListener("hashchange",route);
+
+/* ---------- customer ---------- */
+function home(){const cs=["الكل"];STORES.forEach(s=>{if(!cs.includes(s.c))cs.push(s.c)});
+ let h=`<header><h1>سوق غدامس</h1><div class="sub">📍 التوصيل داخل غدامس فقط</div></header>`;
+ if(localStorage.getItem("sg_last"))h+=`<div class="card store" onclick="resume()"><div class="ic">📦</div><b>تتبع طلبي الأخير</b></div>`;
+ if(cs.length>2)h+=`<div class="chips">${cs.map(c=>`<button class="chip${c==cat?" on":""}" onclick="setCat(this.dataset.c)" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div>`;
+ const L=STORES.filter(s=>cat=="الكل"||s.c==cat);
+ if(!L.length)h+=`<div class="card sub">${msg||"لا توجد متاجر بعد، قريبًا!"}</div>`;
+ L.forEach(s=>{h+=`<div class="card store" onclick="go('store','${s.id}')"><div class="ic">${okImg(s.img)?pic(s.img,"im"):"🏪"}</div><div><b>${esc(s.n)}</b><small>${esc(s.c)} · ${esc(s.t)}</small></div></div>`});
+ return h+`<div class="note"><a href="#staff">دخول الموظفين</a></div>`}
+function storeV(){const s=S(curS);if(!s)return home();const its=ITEMS[s.id]||[];
+ let h=`<button class="back" onclick="go('home')">→ رجوع</button><header style="padding-top:0"><div class="store" style="cursor:default"><div class="ic">${okImg(s.img)?pic(s.img,"im"):"🏪"}</div><div><h1>${esc(s.n)}</h1><div class="sub">${esc(s.t)} · رسوم التوصيل ${FEE} د.ل</div></div></div></header>`;
+ if(!its.length)h+=`<div class="card sub">لا توجد منتجات بعد</div>`;
+ its.forEach(it=>{const q=(cart[s.id+":"+it.id]||{}).q||0;
+  h+=`<div class="card row"><div class="store" style="cursor:default">${pic(it.img,"th")}<div><b>${esc(it.n)}</b><div class="price">${esc(it.p)} د.ل</div></div></div>${q?`<div class="qty"><button class="q" onclick="chg('${it.id}',-1)">−</button><b>${q}</b><button class="q" onclick="chg('${it.id}',1)">+</button></div>`:`<button class="add" onclick="chg('${it.id}',1)">أضف</button>`}</div>`});
+ return h}
+function chg(iid,d){const s=S(curS),it=(ITEMS[curS]||[]).find(x=>x.id==iid);if(!s||!it)return;
+ const L=lines();if(d>0&&L.length&&L[0].sid!=s.id)cart={};
+ const k=s.id+":"+iid;if(!cart[k])cart[k]={sid:s.id,sn:s.n,n:it.n,p:it.p,q:0};cart[k].q+=d;if(cart[k].q<=0)delete cart[k];save();render()}
+function checkoutV(b){const L=lines();if(!L.length){view="home";return home()}
+ let h=`<button class="back" onclick="go('store','${L[0].sid}')">→ رجوع</button><header style="padding-top:0"><h1>إتمام الطلب</h1></header><div class="card">`;
+ L.forEach(l=>{h+=`<div class="row"><span>${l.q} × ${esc(l.n)}</span><span>${l.q*l.p} د.ل</span></div>`});
+ h+=`<hr style="border:0;border-top:1px solid var(--bd)"><div class="row"><span>التوصيل</span><span>${FEE} د.ل</span></div><div class="row"><b>الإجمالي</b><b class="price">${sub()+FEE} د.ل</b></div></div><div class="card"><b>بيانات التوصيل</b><input id="nm" placeholder="الاسم" value="${esc(localStorage.getItem("sg_nm")||"")}"><input id="ph" type="tel" placeholder="رقم الهاتف" value="${esc(localStorage.getItem("sg_ph")||"")}"><textarea id="ad" rows="2" placeholder="العنوان في غدامس (الحي / أقرب معلم)"></textarea><div class="sub" style="margin-top:8px">الدفع نقدًا عند الاستلام</div><div class="err">${esc(msg)}</div></div>`;
+ b.style.display="block";b.innerHTML=`<button class="cta" onclick="place()"><span>تأكيد الطلب</span><span>${sub()+FEE} د.ل</span></button>`;return h}
+async function place(){const nm=document.getElementById("nm").value.trim(),ph=document.getElementById("ph").value.trim(),ad=document.getElementById("ad").value.trim();
+ if(!nm||!ph||!ad){msg="يرجى تعبئة الاسم والهاتف والعنوان";render();return}
+ if(!U){msg="لا يوجد اتصال، حاول مرة أخرى";render();return}
+ const L=lines(),ref=doc(collection(db,"orders"));
+ const o={uid:U.uid,sid:L[0].sid,sn:L[0].sn,its:L.map(l=>l.q+"× "+l.n).join("، "),tot:sub()+FEE,nm,ph,ad,s:0,ts:Date.now()};
+ try{await setDoc(ref,o);try{localStorage.setItem("sg_nm",nm);localStorage.setItem("sg_ph",ph);localStorage.setItem("sg_last",ref.id)}catch(e){}
+  order={id:ref.id,...o};cart={};save();watchOrder(ref.id);go("track")}catch(e){msg=errm(e);render()}}
+function resume(){const id=localStorage.getItem("sg_last");if(!id)return;watchOrder(id);order=null;go("track")}
+function trackV(){if(!order)return `<header><h1>جارٍ التحميل…</h1></header>`;
+ const st=["تم استلام الطلب","المتجر يجهّز طلبك","جاهز بانتظار مندوب","المندوب في الطريق","تم التوصيل"];
+ return `<header><h1>طلبك #${shortId(order.id)}</h1><div class="sub">${esc(order.sn)} · الإجمالي ${esc(order.tot)} د.ل<br>سنوصل إلى: ${esc(order.ad)}</div></header><div class="card"><div class="steps">${st.map((t,i)=>`<div class="step${i<=order.s?" done":""}"><i></i>${t}</div>`).join("")}</div></div><div style="padding:0 16px"><button class="cta c" onclick="newOrder()">طلب جديد</button></div>`}
+function newOrder(){if(order&&order.s>=4){try{localStorage.removeItem("sg_last")}catch(e){}}go("home")}
+
+/* ---------- staff ---------- */
+async function login(){const u=(document.getElementById("un").value||"").trim().toLowerCase(),p=document.getElementById("pw").value;if(!u||!p)return;
+ try{await signInWithEmailAndPassword(auth,u+DOM,p);msg=""}catch(e){msg=errm(e);render()}}
+async function setupOwner(){const u=(document.getElementById("un").value||"").trim().toLowerCase(),p=document.getElementById("pw").value;
+ if(!/^[a-z0-9]{3,20}$/.test(u)||p.length<6){msg="اسم المستخدم حروف إنجليزية وأرقام (3 على الأقل) وكلمة السر 6 أحرف على الأقل";render();return}
+ try{const c=await createUserWithEmailAndPassword(auth,u+DOM,p),b=writeBatch(db);
+  b.set(doc(db,"roles",c.user.uid),{role:"owner",name:u});b.set(doc(db,"meta","owner"),{uid:c.user.uid});await b.commit();
+  OWNER_SET=true;ROLE={role:"owner",name:u};startRole();render()}catch(e){msg=errm(e);render()}}
+async function logout(){try{await signOut(auth)}catch(e){}ROLE=null;render()}
+function staffV(){
+ if(U&&!U.isAnonymous&&!ROLE)return `<header><h1>الدخول</h1><div class="sub">هذا الحساب غير مرتبط بدور في المنصة.</div></header><div style="padding:0 16px"><button class="cta c" onclick="logout()">تسجيل الخروج</button></div>`;
+ if(ROLE){
+  if(ROLE.role=="owner")return ownerV();
+  if(ROLE.role=="store")return adminV();
+  if(ROLE.role=="driver")return driverV()}
+ let h=`<header><h1>دخول الموظفين</h1><div class="sub">للمتاجر والمندوبين وصاحب المنصة</div></header><div class="card"><input id="un" placeholder="اسم المستخدم" autocapitalize="none" onkeydown="if(event.key=='Enter')document.getElementById('pw').focus()"><input id="pw" type="password" placeholder="كلمة السر" onkeydown="if(event.key=='Enter')login()"><div class="err">${esc(msg)}</div></div><div style="padding:0 16px"><button class="cta c" onclick="login()">دخول</button></div>`;
+ if(OWNER_SET===false)h+=`<div class="card"><b>إعداد أول مرة</b><div class="sub">لم يُنشأ حساب لصاحب المنصة بعد. اكتب اسم المستخدم وكلمة السر أعلاه ثم اضغط الزر. يظهر هذا الخيار مرة واحدة فقط.</div><button class="add" style="margin-top:10px" onclick="setupOwner()">إنشاء حساب صاحب المنصة</button></div>`;
+ return h+`<button class="back" onclick="location.hash=''">← واجهة العملاء</button>`}
+
+/* ---------- store panel ---------- */
+async function adv(id,s){try{await updateDoc(doc(db,"orders",id),{s:s+1})}catch(e){msg=errm(e);render()}}
+function adminV(){const s=S(ROLE.sid),BL=["قبول الطلب","جاهز للتوصيل"];
+ let h=`<header><h1>لوحة ${esc(s?s.n:ROLE.name)}</h1><button class="back" style="padding:0" onclick="logout()">تسجيل الخروج</button></header>`;
+ const L=ORD.slice().sort((a,b)=>b.ts-a.ts);
+ if(!L.length)h+=`<div class="card sub">لا توجد طلبات بعد</div>`;
+ L.forEach(o=>{h+=`<div class="card"><div class="row"><b>#${shortId(o.id)}</b><span class="price">${SL[o.s]}</span></div><div style="margin:8px 0">${esc(o.its)}</div><div class="sub">${esc(o.nm)} · ${esc(o.ph)}<br>${esc(o.ad)}</div><div class="row" style="margin-top:10px"><b>${esc(o.tot)} د.ل</b>${o.s<2?`<button class="add" onclick="adv('${o.id}',${o.s})">${BL[o.s]}</button>`:""}</div></div>`});
+ return h+`<button class="back" onclick="location.hash=''">← واجهة العملاء</button>`}
+
+/* ---------- driver ---------- */
+async function drv(id,n){const f=n==3?{s:3,dr:ROLE.name}:{s:4};try{await updateDoc(doc(db,"orders",id),f)}catch(e){msg="تعذر التحديث، ربما استلمه مندوب آخر";render()}}
+function dcard(o,l,n){return `<div class="card"><div class="row"><b>#${shortId(o.id)}</b><span class="price">${esc(o.sn)}</span></div><div style="margin:8px 0">${esc(o.its)}</div><div class="sub">${esc(o.nm)} · ${esc(o.ph)}<br>${esc(o.ad)}</div><div class="row" style="margin-top:10px"><b>${esc(o.tot)} د.ل</b><button class="add" onclick="drv('${o.id}',${n})">${l}</button></div></div>`}
+function driverV(){const my=ORD.filter(o=>o.s==3&&o.dr==ROLE.name),av=ORD.filter(o=>o.s==2).sort((a,b)=>a.ts-b.ts);
+ let h=`<header><h1>🛵 ${esc(ROLE.name)}</h1><button class="back" style="padding:0" onclick="logout()">تسجيل الخروج</button></header>`;
+ if(msg){h+=`<div class="card err">${esc(msg)}</div>`;msg=""}
+ h+=`<div class="sub" style="padding:6px 16px"><b>طلباتي الحالية</b></div>`;
+ if(!my.length)h+=`<div class="card sub">لا توجد طلبات معك الآن</div>`;
+ my.forEach(o=>{h+=dcard(o,"تم التسليم",4)});
+ h+=`<div class="sub" style="padding:6px 16px"><b>جاهزة للاستلام من المتاجر</b></div>`;
+ if(!av.length)h+=`<div class="card sub">لا توجد طلبات جاهزة</div>`;
+ av.forEach(o=>{h+=dcard(o,"استلام الطلب",3)});
+ return h+`<button class="back" onclick="location.hash=''">← واجهة العملاء</button>`}
+
+/* ---------- owner ---------- */
+async function mkUser(u,p){const c=await createUserWithEmailAndPassword(sec(),u+DOM,p);await signOut(sec());return c.user.uid}
+const validU=u=>/^[a-z0-9]{3,20}$/.test(u||"");
+async function addStore(){if(!(D.n||"").trim()||!validU(D.u)||(D.pw||"").length<6){msg="اكتب اسم المتجر، واسم مستخدم (حروف إنجليزية وأرقام) وكلمة سر (6 أحرف على الأقل)";render();return}
+ try{const sid=doc(collection(db,"stores")).id,uid=await mkUser(D.u,D.pw);
+  await setDoc(doc(db,"stores",sid),{n:D.n.trim(),c:D.c,t:(D.t||"").trim()||"30–45 دقيقة",img:D.img||"",ts:Date.now()});
+  await setDoc(doc(db,"roles",uid),{role:"store",sid,name:D.n.trim()});
+  for(const k in D)delete D[k];D.c=CATS[0];msg="تمت إضافة المتجر، أضف منتجاته الآن";selStore(sid)}catch(e){msg=errm(e);render()}}
+function selStore(id){ownSel=id;if(id)subItems(id);render()}
+async function addItem(){if(!(P.n||"").trim()||!(+P.p>0)){msg="اكتب اسم المنتج وسعره";render();return}
+ try{await setDoc(doc(collection(db,"stores",ownSel,"items")),{n:P.n.trim(),p:+P.p,img:P.img||"",ts:Date.now()});for(const k in P)delete P[k];render()}catch(e){msg=errm(e);render()}}
+async function delItem(id){try{await deleteDoc(doc(db,"stores",ownSel,"items",id))}catch(e){}}
+async function delStore(id){if(conf!=id){conf=id;render();return}conf=null;
+ try{const its=await getDocs(collection(db,"stores",id,"items"));for(const d of its.docs)await deleteDoc(d.ref);
+  const rs=await getDocs(query(collection(db,"roles"),where("sid","==",id)));for(const d of rs.docs)await deleteDoc(d.ref);
+  await deleteDoc(doc(db,"stores",id))}catch(e){msg=errm(e);render()}}
+async function addDriver(){if(!(D.dn||"").trim()||!validU(D.du)||(D.dp||"").length<6){msg="اكتب اسم المندوب، واسم مستخدم (حروف إنجليزية وأرقام) وكلمة سر (6 أحرف على الأقل)";render();return}
+ try{const uid=await mkUser(D.du,D.dp);await setDoc(doc(db,"roles",uid),{role:"driver",name:D.dn.trim()});D.dn=D.du=D.dp="";msg="تمت إضافة المندوب";render()}catch(e){msg=errm(e);render()}}
+async function delDriver(id){if(conf!=id){conf=id;render();return}conf=null;try{await deleteDoc(doc(db,"roles",id))}catch(e){}}
+function ownerV(){const bk=`<button class="back" onclick="location.hash=''">← واجهة العملاء</button>`;
+ let h=`<header><h1>⚙️ لوحة صاحب المنصة</h1><button class="back" style="padding:0" onclick="logout()">تسجيل الخروج</button></header>`;
+ if(msg){h+=`<div class="card sub err">${esc(msg)}</div>`;msg=""}
+ const s=ownSel&&S(ownSel);
+ if(s){const its=ITEMS[s.id]||[];
+  h+=`<button class="back" onclick="selStore(null)">→ كل المتاجر</button><div class="card"><div class="store" style="cursor:default"><div class="ic">${okImg(s.img)?pic(s.img,"im"):"🏪"}</div><b>${esc(s.n)}</b></div><button class="add" style="margin-top:10px" onclick="chImg('${s.id}')">${okImg(s.img)?"تغيير صورة المتجر":"إضافة صورة المتجر"}</button></div>`;
+  h+=`<div class="card"><b>إضافة منتج</b><input placeholder="اسم المنتج" value="${esc(P.n)}" oninput="P.n=this.value"><input type="number" inputmode="decimal" placeholder="السعر (د.ل)" value="${esc(P.p)}" oninput="P.p=this.value"><div class="row" style="margin-top:8px"><button class="add" onclick="upl(u=>{P.img=u;render()})">${P.img?"تغيير الصورة":"إضافة صورة المنتج"}</button>${pic(P.img,"th")}</div><button class="cta c" style="margin-top:10px" onclick="addItem()">إضافة المنتج</button></div>`;
+  its.forEach(it=>{h+=`<div class="card row"><div class="store" style="cursor:default">${pic(it.img,"th")}<div><b>${esc(it.n)}</b><div class="price">${esc(it.p)} د.ل</div></div></div><button class="add" onclick="delItem('${it.id}')">حذف</button></div>`});
+ }else{
+  h+=`<div class="card"><b>إضافة متجر جديد</b><input placeholder="اسم المتجر" value="${esc(D.n)}" oninput="D.n=this.value"><select onchange="D.c=this.value">${CATS.map(c=>`<option${c==D.c?" selected":""}>${c}</option>`).join("")}</select><input placeholder="مدة التوصيل (اختياري) مثل 30–45 دقيقة" value="${esc(D.t)}" oninput="D.t=this.value"><div class="sub" style="margin-top:10px">حساب دخول المتجر:</div><input placeholder="اسم المستخدم (إنجليزي)" autocapitalize="none" value="${esc(D.u)}" oninput="D.u=this.value.toLowerCase()"><input placeholder="كلمة السر (6 أحرف على الأقل)" value="${esc(D.pw)}" oninput="D.pw=this.value"><div class="row" style="margin-top:8px"><button class="add" onclick="upl(u=>{D.img=u;render()})">${D.img?"تغيير الصورة":"إضافة صورة المتجر"}</button>${pic(D.img,"th")}</div><button class="cta c" style="margin-top:10px" onclick="addStore()">حفظ المتجر</button></div>`;
+  if(!STORES.length)h+=`<div class="card sub">لم تضف أي متجر بعد</div>`;
+  STORES.forEach(x=>{h+=`<div class="card row"><div class="store" style="cursor:default"><div class="ic">${okImg(x.img)?pic(x.img,"im"):"🏪"}</div><div><b>${esc(x.n)}</b><small>${esc(x.c)}</small></div></div><div class="qty"><button class="add" onclick="selStore('${x.id}')">إدارة</button><button class="add" onclick="delStore('${x.id}')">${conf==x.id?"تأكيد الحذف":"حذف"}</button></div></div>`});
+  h+=`<div class="card"><b>المندوبون</b><input placeholder="اسم المندوب" value="${esc(D.dn)}" oninput="D.dn=this.value"><input placeholder="اسم المستخدم (إنجليزي)" autocapitalize="none" value="${esc(D.du)}" oninput="D.du=this.value.toLowerCase()"><input placeholder="كلمة السر (6 أحرف على الأقل)" value="${esc(D.dp)}" oninput="D.dp=this.value"><button class="cta c" style="margin-top:10px" onclick="addDriver()">إضافة مندوب</button></div>`;
+  STAFF.forEach(x=>{h+=`<div class="card row"><b>🛵 ${esc(x.name)}</b><button class="add" onclick="delDriver('${x.id}')">${conf==x.id?"تأكيد الحذف":"حذف"}</button></div>`});
+ }
+ return h+bk}
+function chImg(id){upl(async u=>{try{await updateDoc(doc(db,"stores",id),{img:u})}catch(e){msg=errm(e);render()}})}
+
+/* ---------- render ---------- */
+function render(){const a=document.getElementById("app"),b=document.getElementById("bar");b.style.display="none";let h="";
+ if(view=="home")h=home();else if(view=="store")h=storeV();else if(view=="checkout")h=checkoutV(b);else if(view=="track")h=trackV();else if(view=="staff")h=staffV();
+ a.innerHTML=h;
+ if((view=="home"||view=="store")&&count()){b.style.display="block";b.innerHTML=`<button class="cta" onclick="go('checkout')"><span>السلة (${count()})</span><span>${sub()} د.ل</span></button>`}}
+Object.assign(window,{go,setCat:c=>{cat=c;render()},chg,place,resume,newOrder,login,setupOwner,logout,adv,drv,addStore,selStore,addItem,delItem,delStore,addDriver,delDriver,chImg,upl,render,P,D});
+route();
+</script>
+</body>
+</html>
