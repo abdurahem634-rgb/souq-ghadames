@@ -89,19 +89,22 @@ const CATC={"مطاعم":{g:"linear-gradient(135deg,#ff9966,#ff5e62)",c:"#ff6b4a
 "أخرى":{g:"linear-gradient(135deg,#a18cd1,#fbc2eb)",c:"#9b7fd0",e:["🛍️","🎁","📦","🧸","👕"],bg:"#f5f0ff",ic:"🛍️"}};
 const DEFC={g:"linear-gradient(135deg,#00b894,#0984e3)",c:"#00a884",e:["🛒","🍔","💊","🥖","🍎","🎁"],bg:"#eefaf6",ic:"🛍️"};
 const DLAT=30.1337,DLNG=9.497,PREP=10;
-const SET={fbase:1,fkm:1,fmax:5,radius:12,comm:0,timeout:10,otp:false,support:""};
+const SET={fbase:1,fkm:1,fmax:5,radius:12,comm:0,timeout:10,otp:true,support:""};
 
 /* ---------- state ---------- */
-let U=null,ROLE=null,STORES=[],ITEMS={},cat="الكل",cart={},view="home",order=null,ORD=[],STAFF=[],msg="",ownSel=null,curS=null,OWNER_SET=null,A2=null,TAB="orders",conf=null;
+let U=null,ROLE=null,STORES=[],ITEMS={},cat="الكل",cart={},view="home",order=null,ORD=[],STAFF=[],msg="",ownSel=null,curS=null,A2=null,TAB="orders",conf=null;
 let Q="",QI="",SORT="def",HIST=[],RAT={},BLK=[],PER="all",OPER="day",ACX=null,ORDP={},FIRST={},ADR=[],CATIMG={};
 const OP={sel:{}},OT={},RP={};
 let IP=null,FAV=[],FF=false,FO=false,REP=[];
+let CHOICE="",APP=null,AUTHREADY=false,APPS=[],uMe=[];
+const AP={};
 const D={c:CATS[0]},P={},EI={},CX={},RT={n:0,c:""},SD={},CK={};
-let uStores=null,uOrder=null,uSubs=[],uSet=null,uHist=null,UI={};
+let uStores=null,uOrder=null,uSubs=[],uSet=null,uSetS=[],uHist=null,UI={};
 let PM=null,PMK=null,PSET=null,TM=null,TMK={},DM=null,DMK={},WID=null,WL=null,lastSent=0,lastEta=0,DPOS=null,SLOC=null,TETA=null,DSIG="",ordFirst=true,AC=null;
 try{cart=JSON.parse(localStorage.getItem("sg_cart")||"{}")}catch(e){}
 try{ADR=JSON.parse(localStorage.getItem("sg_addrs")||"[]")}catch(e){}
 try{FAV=JSON.parse(localStorage.getItem("sg_fav")||"[]")}catch(e){}
+try{CHOICE=localStorage.getItem("sg_role")||""}catch(e){}
 const setCk=o=>{for(const k in CK)delete CK[k];Object.assign(CK,o)};
 const clr=(o,init)=>{for(const k in o)delete o[k];if(init)Object.assign(o,init)};
 
@@ -159,29 +162,31 @@ function pickMap(id,pos,cb){if(PM){try{PM.remove()}catch(e){}PM=null}PMK=null;co
 function myLoc(){if(!navigator.geolocation){msg="المتصفح لا يدعم تحديد الموقع";render();return}
  navigator.geolocation.getCurrentPosition(p=>{if(PM&&PSET){PSET(p.coords.latitude,p.coords.longitude,true);PM.setView([p.coords.latitude,p.coords.longitude],16)}},()=>{msg="تعذر تحديد موقعك، فعّل خدمة الموقع أو اضغط على الخريطة";render()},{enableHighAccuracy:true,timeout:12000})}
 function cleanMaps(){[TM,PM,DM].forEach(m=>{try{m&&m.remove()}catch(e){}});TM=PM=DM=null;TMK={};DMK={};PMK=null}
-function mountAll(){if(view=="track")mountTrack();else if(view=="checkout")mountCk();else if(view=="staff"&&ROLE){if(ROLE.role=="owner")mountOwner();else if(ROLE.role=="driver")mountDrv()}}
+function mountAll(){if(view=="track")mountTrack();else if(view=="checkout")mountCk();else if(view=="apply"&&CHOICE=="store")pickMap("amap",AP.lat?[AP.lat,AP.lng]:null,(la,ln)=>{AP.lat=la;AP.lng=ln});else if(view=="staff"&&ROLE){if(ROLE.role=="owner")mountOwner();else if(ROLE.role=="driver")mountDrv()}}
 
 /* ---------- data ---------- */
 uStores=onSnapshot(collection(db,"stores"),q=>{STORES=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.ts-b.ts);draw()},()=>{});
-uSet=onSnapshot(doc(db,"meta","settings"),s=>{if(s.exists()){Object.assign(SET,s.data());if(view=="checkout")calcCk()}},()=>{});
+uSet=onSnapshot(doc(db,"meta","open"),s=>{if(s.exists()){Object.assign(SET,s.data());draw()}},()=>{});
+function subSettings(){uSetS.forEach(f=>f());uSetS=[];if(!U)return;
+ uSetS.push(onSnapshot(doc(db,"meta","pub"),s=>{if(s.exists()){Object.assign(SET,s.data());if(view=="checkout")calcCk();draw()}},()=>{}));
+ if(ROLE&&(ROLE.role=="owner"||ROLE.role=="store"))uSetS.push(onSnapshot(doc(db,"meta","priv"),s=>{if(s.exists()){SET.comm=s.data().comm||0;draw()}},()=>{}))}
 onSnapshot(collection(db,"ratings"),q=>{const m={};q.docs.forEach(d=>{const r=d.data();(m[r.sid]=m[r.sid]||{n:0,t:0}).n++;m[r.sid].t+=r.rate});RAT={};Object.keys(m).forEach(k=>{RAT[k]={n:m[k].n,a:m[k].t/m[k].n}});draw()},()=>{});
 onSnapshot(collection(db,"catimgs"),q=>{CATIMG={};q.docs.forEach(d=>{const i=parseInt(d.id.slice(1));if(CATS[i])CATIMG[CATS[i]]=d.data().img});draw()},()=>{});
 function subItems(sid,slot="c"){if(UI[slot])UI[slot]();UI[slot]=onSnapshot(collection(db,"stores",sid,"items"),q=>{ITEMS[sid]=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.ts-b.ts);draw()},()=>{})}
 function watchOrder(id){if(uOrder)uOrder();uOrder=onSnapshot(doc(db,"orders",id),s=>{if(s.exists()){order={id:s.id,...s.data()};if(view=="track")updTrack()}},()=>{})}
 function startRole(){
- uSubs.forEach(f=>f());uSubs=[];ORD=[];ORDP={};FIRST={};STAFF=[];BLK=[];REP=[];DSIG="";trackSelf();
+ uSubs.forEach(f=>f());uSubs=[];subSettings();ORD=[];ORDP={};FIRST={};STAFF=[];BLK=[];REP=[];APPS=[];DSIG="";trackSelf();
  if(!ROLE)return;
  const oq=(qr,slot)=>uSubs.push(onSnapshot(qr,q=>ordSnap(q,slot),()=>{}));
  if(ROLE.role=="store"){oq(query(collection(db,"orders"),where("sid","==",ROLE.sid)),"a");subItems(ROLE.sid,"m")}
  if(ROLE.role=="driver"){oq(query(collection(db,"orders"),where("s","==",2)),"a");oq(query(collection(db,"orders"),where("dr","==",ROLE.name)),"b")}
- if(ROLE.role=="owner"){uSubs.push(onSnapshot(query(collection(db,"roles"),where("role","==","driver")),q=>{STAFF=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{}));oq(collection(db,"orders"),"a");uSubs.push(onSnapshot(collection(db,"blocked"),q=>{BLK=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{}));uSubs.push(onSnapshot(collection(db,"reports"),q=>{REP=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.ts-a.ts);draw()},()=>{}))}
+ if(ROLE.role=="owner"){uSubs.push(onSnapshot(query(collection(db,"roles"),where("role","==","driver")),q=>{STAFF=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{}));oq(collection(db,"orders"),"a");uSubs.push(onSnapshot(collection(db,"blocked"),q=>{BLK=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{}));uSubs.push(onSnapshot(collection(db,"reports"),q=>{REP=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.ts-a.ts);draw()},()=>{}));uSubs.push(onSnapshot(collection(db,"applications"),q=>{APPS=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.ts-b.ts);draw()},()=>{}))}
 }
 onAuthStateChanged(auth,async u=>{
- U=u;ROLE=null;
- if(!u){try{await signInAnonymously(auth)}catch(e){msg="تعذر الاتصال، تحقق من الإنترنت"}render();return}
- if(!u.isAnonymous){try{const s=await getDoc(doc(db,"roles",u.uid));ROLE=s.exists()?s.data():null}catch(e){}}
- startRole();if(!ROLE)loadProfile();render()});
-getDoc(doc(db,"meta","owner")).then(s=>{OWNER_SET=s.exists();if(view=="staff")render()}).catch(()=>{});
+ U=u;ROLE=null;APP=null;uMe.forEach(f=>f());uMe=[];
+ if(!u){try{await signInAnonymously(auth)}catch(e){msg="تعذر الاتصال، تحقق من الإنترنت";AUTHREADY=true;landing();render()}return}
+ if(u.isAnonymous){AUTHREADY=true;startRole();landing();render();return}
+ await resolveUser()});
 
 /* ---------- images ---------- */
 function upl(cb,mx=600){const i=document.createElement("input");i.type="file";i.accept="image/*";
@@ -189,9 +194,70 @@ function upl(cb,mx=600){const i=document.createElement("input");i.type="file";i.
 
 /* ---------- navigation ---------- */
 function go(v,s){if(v=="checkout"&&!CK.init)setCk({init:1,nm:localStorage.getItem("sg_nm")||"",ph:localStorage.getItem("sg_ph")||"",ad:"",note:""});view=v;if(s)curS=s;msg="";window.scrollTo(0,0);if(v=="store"){QI="";subItems(s,"c")}if(v=="hist")subHist();render()}
-function route(){const h=location.hash;if(h=="#staff")view="staff";else if(view=="staff")view="home";render()}
+function route(){if(location.hash=="#staff"){try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}}landing(true);render()}
 window.addEventListener("hashchange",route);
 const setCat=c=>{cat=c;render()};
+
+/* ---------- welcome, verification, registration ---------- */
+const hashAdmin=()=>location.hash=="#admin";
+const APPVIEWS=["home","store","cart","opts","checkout","track","hist","acct"];
+function landing(force){
+ if(!AUTHREADY){view="loading";return}
+ if(hashAdmin()){view="staff";return}
+ if(ROLE){if(view!="staff"&&(force||!APPVIEWS.includes(view)))view="staff";return}
+ const gate=["loading","welcome","verify","apply","pending","staff"].includes(view);
+ if(verified()){
+  if(CHOICE=="driver"||CHOICE=="store"){if(gate||force)view=APP?"pending":"apply";return}
+  if(gate||force)view="home";return}
+ if(SET.otp===false&&APPVIEWS.includes(view))return;
+ if(!["welcome","verify"].includes(view))view="welcome"}
+async function resolveUser(){U=auth.currentUser;if(!U||U.isAnonymous)return;
+ ROLE=null;APP=null;
+ try{const r=await getDoc(doc(db,"roles",U.uid));ROLE=r.exists()?r.data():null}catch(e){}
+ if(!ROLE){try{const a=await getDoc(doc(db,"applications",U.uid));APP=a.exists()?a.data():null}catch(e){}}
+ AUTHREADY=true;startRole();if(!ROLE)loadProfile();watchMe();landing(true);render()}
+function watchMe(){uMe.forEach(f=>f());uMe=[];if(!U||U.isAnonymous||ROLE)return;
+ uMe.push(onSnapshot(doc(db,"applications",U.uid),s=>{APP=s.exists()?s.data():null;if(view=="pending"||view=="apply"){landing(true);render()}},()=>{}));
+ uMe.push(onSnapshot(doc(db,"roles",U.uid),s=>{if(s.exists()&&!ROLE){ROLE=s.data();startRole();landing(true);render()}},()=>{}))}
+function chooseRole(r){CHOICE=r;try{localStorage.setItem("sg_role",r)}catch(e){}OT.step="";OT.err="";OT.ph="";OT.code="";msg="";
+ if(verified())landing(true);else view="verify";render()}
+const backWelcome=()=>{view="welcome";OT.step="";OT.err="";render()};
+const guestGo=()=>{view="home";render()};
+function welcomeV(){const t=[["customer","🛍️","زبون","اطلب من متاجر غدامس لباب بيتك","linear-gradient(135deg,#00b894,#0984e3)"],["driver","🛵","مندوب توصيل","انضم لفريق التوصيل واربح من كل طلب","linear-gradient(135deg,#f6a02d,#e8590c)"],["store","🏪","محل أو مشروع","اعرض منتجاتك واستقبل الطلبات","linear-gradient(135deg,#a18cd1,#e0569b)"]];
+ return `<div class="hero"><h1>🛍️ سوق غدامس</h1><div>اختر نوع حسابك للمتابعة</div></div><div style="padding:16px">${t.map(x=>`<button class="tile" style="width:100%;margin-bottom:12px;flex-direction:row;align-items:center;gap:14px;background:${x[4]};opacity:1;padding:18px" onclick="chooseRole('${x[0]}')"><span style="font-size:42px">${x[1]}</span><span style="display:block"><b style="font-size:19px">${x[2]}</b><br><small>${x[3]}</small></span></button>`).join("")}</div>`}
+function verifyV(){const t={customer:"🛍️ دخول الزبائن",driver:"🛵 مندوب التوصيل",store:"🏪 المحل أو المشروع"}[CHOICE]||"تسجيل الدخول";
+ let h=`<button class="back" onclick="backWelcome()">→ رجوع</button><header style="padding-top:0"><h1>${t}</h1><div class="sub">أدخل رقم هاتفك وسنرسل لك رمز تحقق برسالة نصية</div></header>`;
+ h+=`<div class="card">${phoneBox("v")}<div class="err">${esc(OT.err)}</div></div>`;
+ if(CHOICE=="customer")h+=`<div style="padding:0 16px"><button class="add alt" style="width:100%;padding:12px" onclick="googleIn()">🔐 أو الدخول بحساب جوجل</button>${SET.otp===false?`<button class="back" onclick="guestGo()">متابعة كضيف</button>`:""}</div>`;
+ return h}
+function applyV(){const store=CHOICE=="store";
+ let h=`<button class="back" onclick="backWelcome()">→ رجوع</button><header style="padding-top:0"><h1>${store?"🏪 تسجيل محل أو مشروع":"🛵 تسجيل مندوب توصيل"}</h1><div class="sub">بعد إرسال الطلب تراجعه الإدارة وتتواصل معك</div></header>`;
+ if(msg){h+=`<div class="card err">${esc(msg)}</div>`;msg=""}
+ h+=`<div class="card"><b>${store?"اسم المحل أو المشروع":"الاسم الكامل"}</b><input placeholder="${store?"مثال: بقالة النخيل":"اسمك الثلاثي"}" value="${esc(AP.n)}" oninput="AP.n=this.value"><div class="sub" style="margin-top:8px">رقم هاتفك المؤكَّد: +${esc(digits(U&&U.phoneNumber))}</div></div>`;
+ if(store)h+=`<div class="card"><b>القسم</b><select onchange="AP.c=this.value">${CATS.map(c=>`<option${c==(AP.c||CATS[0])?" selected":""}>${c}</option>`).join("")}</select><div class="row" style="margin-top:10px"><button class="add" onclick="upl(u=>{AP.img=u;render()})">${AP.img?"تغيير الصورة":"إضافة صورة المحل"}</button>${pic(AP.img,"th")}</div></div><div class="card"><b>📍 موقع المحل</b><div class="sub">اضغط على الخريطة أو استخدم موقعك الحالي (يلزم لحساب أجرة التوصيل)</div><button class="add" style="margin-top:8px" onclick="myLoc()">استخدم موقعي الحالي</button><div id="amap" class="map s"></div></div>`;
+ else h+=`<div class="card"><b>وسيلة التوصيل</b><select onchange="AP.v=this.value">${["دراجة نارية","سيارة","دراجة هوائية"].map(c=>`<option${c==(AP.v||"دراجة نارية")?" selected":""}>${c}</option>`).join("")}</select></div>`;
+ return h+`<div style="padding:0 16px"><button class="cta c" onclick="sendApp()">إرسال الطلب</button><button class="back" onclick="logout()">تسجيل الخروج</button></div>`}
+async function sendApp(){const store=CHOICE=="store";
+ if((AP.n||"").trim().length<2){msg="اكتب الاسم";render();return}
+ if(store&&!AP.lat){msg="حدّد موقع المحل على الخريطة";render();return}
+ if(!U||!U.phoneNumber){msg="يلزم تأكيد رقم الهاتف أولًا";render();return}
+ const d={type:store?"store":"driver",name:AP.n.trim(),phone:digits(U.phoneNumber),status:"pending",ts:Date.now()};
+ if(store){d.cat=AP.c||CATS[0];if(AP.img)d.img=AP.img;d.lat=AP.lat;d.lng=AP.lng}else d.v=AP.v||"دراجة نارية";
+ try{await setDoc(doc(db,"applications",U.uid),d);APP=d;clr(AP);landing(true);render()}catch(e){msg=errm(e);render()}}
+function pendingV(){const rej=APP&&APP.status=="rejected";
+ return `<div class="hero"><h1>${rej?"❌ تم رفض الطلب":"⏳ طلبك قيد المراجعة"}</h1><div>${esc(APP&&APP.name||"")}</div></div><div class="card sub">${rej?"عذرًا، لم تتم الموافقة على طلبك. يمكنك التواصل مع الإدارة أو تقديم طلب جديد.":"استلمنا طلبك وستراجعه الإدارة قريبًا. عند الموافقة تُفتح لك لوحتك هنا تلقائيًا، ويمكنك إغلاق الصفحة والعودة لاحقًا."}</div>${SET.support?`<div class="card">${callL(SET.support,"📞 اتصال بالإدارة")} &nbsp; ${waL(SET.support,"💬 واتساب")}</div>`:""}<div style="padding:0 16px">${rej?`<button class="cta c" onclick="reapply()">تقديم طلب جديد</button>`:""}<button class="back" onclick="logout()">تسجيل الخروج</button></div>`}
+async function reapply(){try{await deleteDoc(doc(db,"applications",U.uid))}catch(e){}APP=null;landing(true);render()}
+function appCard(){if(!APPS.length)return"";const n=APPS.filter(a=>a.status!="rejected").length;
+ return `<div class="card" style="border-color:var(--pri)"><b>📝 طلبات التسجيل (${n})</b>${APPS.map(a=>`<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)"><div class="row"><b>${a.type=="store"?"🏪 محل":"🛵 مندوب"} · ${esc(a.name)}</b>${a.status=="rejected"?`<span class="tag off">مرفوض</span>`:""}</div><div class="sub">+${esc(a.phone)} ${callL(a.phone,"📞")} ${waL(a.phone,"💬")}${a.cat?` · ${esc(a.cat)}`:""}${a.v?` · ${esc(a.v)}`:""}</div>${pic(a.img,"th")}<div class="qty" style="justify-content:flex-start;margin-top:8px">${a.status=="rejected"?`<button class="add off" onclick="delApp('${a.id}')">حذف</button>`:`<button class="add" onclick="approveApp('${a.id}')">قبول</button><button class="add off" onclick="rejectApp('${a.id}')">رفض</button>`}</div></div>`).join("")}</div>`}
+async function approveApp(id){const a=APPS.find(x=>x.id==id);if(!a)return;
+ try{if(a.type=="driver"){let nm=a.name;if(STAFF.some(x=>x.name==nm))nm=nm+" "+digits(a.phone).slice(-3);
+   await setDoc(doc(db,"roles",id),{role:"driver",name:nm,phone:digits(a.phone),avail:true})}
+  else{const sid=doc(collection(db,"stores")).id;
+   await setDoc(doc(db,"stores",sid),{n:a.name,c:a.cat||CATS[0],t:"30–45 دقيقة",img:a.img||"",ts:Date.now(),phone:digits(a.phone),...(a.lat?{lat:a.lat,lng:a.lng}:{})});
+   await setDoc(doc(db,"roles",id),{role:"store",sid,name:a.name,phone:digits(a.phone)})}
+  await deleteDoc(doc(db,"applications",id));msg="تم قبول الطلب وفُتحت للمتقدّم لوحته";render()}catch(e){msg=errm(e);render()}}
+async function rejectApp(id){try{await updateDoc(doc(db,"applications",id),{status:"rejected"})}catch(e){msg=errm(e);render()}}
+async function delApp(id){try{await deleteDoc(doc(db,"applications",id))}catch(e){msg=errm(e);render()}}
 
 /* ---------- install app + phone verification ---------- */
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();IP=e});
@@ -201,17 +267,17 @@ async function installApp(){if(IP){IP.prompt();try{await IP.userChoice}catch(x){
 const hasGoogle=()=>!!(U&&(U.providerData||[]).some(p=>p.providerId=="google.com"));
 const verified=()=>!!(U&&(U.phoneNumber||hasGoogle()));
 function otpErr(e){const c=(e&&e.code)||"";if(c.includes("invalid-phone"))return"رقم الهاتف غير صحيح";if(c.includes("too-many"))return"محاولات كثيرة، انتظر قليلًا ثم حاول";if(c.includes("invalid-verification")||c.includes("code-expired"))return"رمز التحقق غير صحيح أو منتهي";if(c.includes("operation-not-allowed"))return"خدمة الهاتف غير مفعّلة في Firebase بعد";if(c.includes("billing"))return"إرسال الرسائل يتطلب تفعيل الفوترة في Firebase";if(c.includes("captcha")||c.includes("unauthorized-domain"))return"تعذر التحقق الأمني، حدّث الصفحة وحاول مرة أخرى";return"تعذر إرسال الرمز، حاول لاحقًا"}
-function phoneBox(src){return OT.step=="code"?`<input inputmode="numeric" placeholder="رمز التحقق المرسل إليك" oninput="OT.code=this.value"><button class="cta c" style="margin-top:10px" onclick="otpVerify()">تأكيد الرمز</button><button class="back" onclick="OT.step='';render()">تغيير الرقم</button>`:`<input type="tel" placeholder="رقم هاتفك مثل 0912345678" value="${esc(src=="a"?OT.ph:CK.ph)}" oninput="${src=="a"?"OT.ph":"CK.ph"}=this.value"><button class="cta c" style="margin-top:10px" onclick="otpSend('${src}')">إرسال رمز التحقق</button>`}
-function otpCard(){if(!SET.otp)return"";
+function phoneBox(src){return OT.step=="code"?`<input inputmode="numeric" placeholder="رمز التحقق المرسل إليك" value="${esc(OT.code)}" oninput="OT.code=this.value"><button class="cta c" style="margin-top:10px" onclick="otpVerify()">تأكيد الرمز</button><button class="back" onclick="OT.step='';render()">تغيير الرقم</button>`:`<input type="tel" placeholder="رقم هاتفك مثل 0912345678" value="${esc(src=="c"?CK.ph:OT.ph)}" oninput="${src=="c"?"CK.ph":"OT.ph"}=this.value"><button class="cta c" style="margin-top:10px" onclick="otpSend('${src}')">إرسال رمز التحقق</button>`}
+function otpCard(){if(SET.otp===false)return"";
  if(verified())return `<div class="card"><b>✅ تم التحقق من حسابك</b><div class="sub">${U.phoneNumber?"+"+esc(digits(U.phoneNumber)):esc(U.email||"")}</div></div>`;
  return `<div class="card"><b>📱 تأكيد الحساب</b><div class="sub">لحماية الخدمة من الطلبات الوهمية، أكّد رقمك برمز SMS أو سجّل بحساب جوجل</div>${phoneBox("c")}<button class="add alt" style="margin-top:10px;width:100%" onclick="googleIn()">🔐 الدخول بحساب جوجل</button><div class="err">${esc(OT.err)}</div></div>`}
-async function otpSend(src){const d=intl(src=="a"?OT.ph:CK.ph);if(d.length<11){OT.err="أدخل رقم هاتف صحيح";render();return}
+async function otpSend(src){const d=intl(src=="c"?CK.ph:OT.ph);if(d.length<11){OT.err="أدخل رقم هاتف صحيح";render();return}
  try{OT.err="";if(!window.__rv)window.__rv=new RecaptchaVerifier(auth,"rcap",{size:"invisible"});
   OT.conf=await linkWithPhoneNumber(auth.currentUser,"+"+d,window.__rv);OT.step="code";OT.err="";render()}
  catch(e){OT.err=otpErr(e);try{window.__rv&&window.__rv.clear()}catch(x){}window.__rv=null;render()}}
 async function otpVerify(){
- try{await OT.conf.confirm((OT.code||"").trim());await auth.currentUser.getIdToken(true);U=auth.currentUser;CK.ph=digits(U.phoneNumber);OT.step="";OT.err="";loadProfile().then(saveProfile);render()}
- catch(e){if(e&&e.code=="auth/credential-already-in-use"){try{await signInWithCredential(auth,PhoneAuthProvider.credentialFromError(e));U=auth.currentUser;CK.ph=digits(U.phoneNumber);OT.step="";OT.err="";loadProfile().then(saveProfile);render();return}catch(x){e=x}}
+ try{await OT.conf.confirm((OT.code||"").trim());await auth.currentUser.getIdToken(true);U=auth.currentUser;CK.ph=digits(U.phoneNumber);OT.step="";OT.err="";await resolveUser()}
+ catch(e){if(e&&e.code=="auth/credential-already-in-use"){try{await signInWithCredential(auth,PhoneAuthProvider.credentialFromError(e));U=auth.currentUser;CK.ph=digits(U.phoneNumber);OT.step="";OT.err="";await resolveUser();return}catch(x){e=x}}
   OT.err=otpErr(e);render()}}
 
 /* ---------- accounts, profile, favorites, reports ---------- */
@@ -230,10 +296,10 @@ function saveProfile(){if(!U||U.isAnonymous||ROLE)return;
 function gErr(e){const c=(e&&e.code)||"";if(c.includes("popup-blocked"))return"المتصفح منع النافذة، اسمح بالنوافذ المنبثقة وحاول مرة أخرى";if(c.includes("popup-closed")||c.includes("cancelled"))return"أُلغي تسجيل الدخول";if(c.includes("operation-not-allowed"))return"تسجيل جوجل غير مفعّل في Firebase بعد";if(c.includes("unauthorized-domain"))return"النطاق غير مصرّح به في Firebase";return"تعذر تسجيل الدخول بجوجل، حاول لاحقًا"}
 async function googleIn(){if(ROLE){OT.err="أنت مسجّل كموظف";render();return}
  const p=new GoogleAuthProvider();OT.err="";
- try{await linkWithPopup(auth.currentUser,p);await auth.currentUser.getIdToken(true);U=auth.currentUser;await loadProfile();render()}
- catch(e){if(e&&e.code=="auth/credential-already-in-use"){try{await signInWithCredential(auth,GoogleAuthProvider.credentialFromError(e));U=auth.currentUser;await loadProfile();OT.err="";render();return}catch(x){e=x}}
+ try{await linkWithPopup(auth.currentUser,p);await auth.currentUser.getIdToken(true);await resolveUser()}
+ catch(e){if(e&&e.code=="auth/credential-already-in-use"){try{await signInWithCredential(auth,GoogleAuthProvider.credentialFromError(e));await resolveUser();OT.err="";return}catch(x){e=x}}
   OT.err=gErr(e);render()}}
-async function logoutCust(){try{await signOut(auth)}catch(e){}go("home")}
+async function logoutCust(){try{await signOut(auth)}catch(e){}view="welcome";render()}
 async function shareApp(){const url=location.href.split("#")[0];try{if(navigator.share){await navigator.share({title:"سوق غدامس",text:"اطلب من متاجر غدامس لباب بيتك 🛍️",url})}else{await navigator.clipboard.writeText(url);msg="تم نسخ رابط التطبيق";render()}}catch(e){}}
 function acctV(){
  let h=`<button class="back" onclick="go('home')">→ رجوع</button><header style="padding-top:0"><h1>👤 حسابي</h1></header>`;
@@ -271,10 +337,10 @@ function storeRows(){
 function home(){const cs=CATS.filter(c=>STORES.some(s=>s.c==c));if(cat!="الكل"&&!cs.includes(cat))cat="الكل";
  let h=`<div class="hero"><h1>🛍️ سوق غدامس</h1><div>📍 التوصيل داخل غدامس فقط</div></div>`;
  if(msg){h+=`<div class="card">${esc(msg)}</div>`;msg=""}
- h+=`<div class="chips"><button class="chip" onclick="go('acct')">👤 حسابي</button><button class="chip" onclick="go('hist')">📋 طلباتي</button>${standalone()?"":`<button class="chip" onclick="installApp()">📲 تثبيت التطبيق</button>`}${localStorage.getItem("sg_last")?`<button class="chip" onclick="resume()">📦 تتبع طلبي الأخير</button>`:""}<button class="chip${SORT=="rate"?" on":""}" onclick="setSort('${SORT=="rate"?"def":"rate"}')">⭐ الأعلى تقييمًا</button><button class="chip${FF?" on":""}" onclick="setF('f')">❤️ المفضلة</button><button class="chip${FO?" on":""}" onclick="setF('o')">🟢 مفتوح الآن</button>${SET.support?`<a class="chip" style="text-decoration:none;color:inherit" href="https://wa.me/${intl(SET.support)}" target="_blank" rel="noopener">💬 تواصل معنا</a>`:""}</div>`;
+ h+=`<div class="chips">${ROLE?`<button class="chip" onclick="go('staff')">↩️ لوحتي</button>`:""}<button class="chip" onclick="go('acct')">👤 حسابي</button><button class="chip" onclick="go('hist')">📋 طلباتي</button>${standalone()?"":`<button class="chip" onclick="installApp()">📲 تثبيت التطبيق</button>`}${localStorage.getItem("sg_last")?`<button class="chip" onclick="resume()">📦 تتبع طلبي الأخير</button>`:""}<button class="chip${SORT=="rate"?" on":""}" onclick="setSort('${SORT=="rate"?"def":"rate"}')">⭐ الأعلى تقييمًا</button><button class="chip${FF?" on":""}" onclick="setF('f')">❤️ المفضلة</button><button class="chip${FO?" on":""}" onclick="setF('o')">🟢 مفتوح الآن</button>${SET.support?`<a class="chip" style="text-decoration:none;color:inherit" href="https://wa.me/${intl(SET.support)}" target="_blank" rel="noopener">💬 تواصل معنا</a>`:""}</div>`;
  h+=`<div style="padding:0 16px"><input placeholder="🔍 ابحث عن متجر..." value="${esc(Q)}" oninput="setQ(this.value)"></div>`;
  if(cs.length)h+=`<div class="tiles">${[["الكل",DEFC],...cs.map(c=>[c,catOf(c)])].map(([c,t])=>`<button class="tile${c==cat?" on":""}" style="background:${tileBg(c,t)}" onclick="setCat(this.dataset.c)" data-c="${esc(c)}"><span>${t.ic}</span><b>${esc(c)}</b><small>${c=="الكل"?STORES.length:STORES.filter(s=>s.c==c).length} متجر</small></button>`).join("")}</div>`;
- return h+`<div id="list">${storeRows()}</div><div class="note"><a href="#staff">دخول الموظفين</a></div>`}
+ return h+`<div id="list">${storeRows()}</div>`}
 function itemRows(){const s=S(curS);if(!s)return"";const its=(ITEMS[s.id]||[]).filter(it=>!QI||(it.n+" "+(it.cat||"")).includes(QI)),open=isOpen(s);
  if(!its.length)return `<div class="card sub">${QI?"لا نتائج":"لا توجد منتجات بعد"}</div>`;
  const grp={};its.forEach(it=>{(grp[it.cat||""]=grp[it.cat||""]||[]).push(it)});
@@ -285,7 +351,7 @@ function itemRows(){const s=S(curS);if(!s)return"";const its=(ITEMS[s.id]||[]).f
    h+=`<div class="card row" style="${it.off?"opacity:.6":""}"><div class="store" style="cursor:default">${pic(it.img,"th")}<div><b>${esc(it.n)}</b><div class="price">${esc(it.p)} د.ل${ho?" +":""}</div></div></div>${ctl}</div>`})});
  return h}
 function storeV(){const s=S(curS);if(!s)return home();const t=catOf(s.c),open=isOpen(s);
- let h=`<div class="sbanner" style="background:${tileBg(s.c,t)}"><button class="back light" onclick="go('home')">→ رجوع</button><button class="q" style="float:left;border:0;background:rgba(255,255,255,.3);width:38px;height:38px;font-size:20px" onclick="toggleFav('${s.id}')">${FAV.includes(s.id)?"❤️":"🤍"}</button><div class="store" style="cursor:default"><div class="ic big">${okImg(s.img)?pic(s.img,"im"):t.ic}</div><div><h1>${esc(s.n)}</h1><div class="sub">${esc(s.t)} · التوصيل حسب المسافة (حتى ${SET.fmax} د.ل) ${rat(s)}</div><div class="sub">${open?"🟢":"🔴"} ${esc(stState(s))}${s.minOrder?` · الحد الأدنى للطلب ${esc(s.minOrder)} د.ل`:""}</div>${s.phone?`<div class="sub" style="margin-top:6px">${callL(s.phone,"📞 اتصال").replace("<a ",'<a style="color:#fff" ')} &nbsp; ${waL(s.phone,"💬 واتساب").replace("<a ",'<a style="color:#fff" ')}</div>`:""}</div></div></div>`;
+ let h=`<div class="sbanner" style="background:${tileBg(s.c,t)}"><button class="back light" onclick="go('home')">→ رجوع</button><button class="q" style="float:left;border:0;background:rgba(255,255,255,.3);width:38px;height:38px;font-size:20px" onclick="toggleFav('${s.id}')">${FAV.includes(s.id)?"❤️":"🤍"}</button><div class="store" style="cursor:default"><div class="ic big">${okImg(s.img)?pic(s.img,"im"):t.ic}</div><div><h1>${esc(s.n)}</h1><div class="sub">${esc(s.t)} ${rat(s)}</div><div class="sub">${open?"🟢":"🔴"} ${esc(stState(s))}${s.minOrder?` · الحد الأدنى للطلب ${esc(s.minOrder)} د.ل`:""}</div>${s.phone?`<div class="sub" style="margin-top:6px">${callL(s.phone,"📞 اتصال").replace("<a ",'<a style="color:#fff" ')} &nbsp; ${waL(s.phone,"💬 واتساب").replace("<a ",'<a style="color:#fff" ')}</div>`:""}</div></div></div>`;
  if(!open)h+=`<div class="card err" style="margin-top:14px">المتجر مغلق حاليًا، يمكنك تصفح المنتجات لكن لا يمكن الطلب الآن.</div>`;
  h+=`<div style="padding:12px 16px 0"><input placeholder="🔍 ابحث عن منتج..." value="${esc(QI)}" oninput="setQI(this.value)"></div><div id="ilist">${itemRows()}</div>`;
  return h}
@@ -352,7 +418,7 @@ async function calcCk(){const my=CK.seq=(CK.seq||0)+1,LN=lines();if(!LN.length||
  const s=S(LN[0].sid),s0=sub();let el=document.getElementById("ckinfo"),b=document.getElementById("bar");if(!el)return;
  if(!CK.clat){el.innerHTML=`<div class="row"><span>المجموع</span><span>${s0} د.ل</span></div><div class="sub">حدّد موقعك لحساب رسوم التوصيل والوقت المتوقع</div>`;b.innerHTML=`<button class="cta" style="opacity:.5"><span>حدّد موقعك أولًا</span><span>${s0} د.ل</span></button>`;return}
  CK.out=hav(DLAT,DLNG,CK.clat,CK.clng)>SET.radius;
- if(CK.out){el.innerHTML=`<div class="row"><span>المجموع</span><span>${s0} د.ل</span></div><div class="err">عذرًا، الخدمة داخل غدامس فقط (ضمن ${SET.radius} كم من وسط المدينة). حرّك الدبوس إلى موقع داخل المدينة.</div>`;b.innerHTML=`<button class="cta" style="opacity:.5"><span>الموقع خارج منطقة الخدمة</span><span>${s0} د.ل</span></button>`;return}
+ if(CK.out){el.innerHTML=`<div class="row"><span>المجموع</span><span>${s0} د.ل</span></div><div class="err">عذرًا، الخدمة داخل غدامس فقط . حرّك الدبوس إلى موقع داخل المدينة.</div>`;b.innerHTML=`<button class="cta" style="opacity:.5"><span>الموقع خارج منطقة الخدمة</span><span>${s0} د.ل</span></button>`;return}
  let km=null,min=null;
  if(s&&s.lat){const r=await osrm(s.lat,s.lng,CK.clat,CK.clng);if(CK.seq!=my||view!="checkout")return;km=r.km;min=r.min}
  CK.km=km!=null?Math.round(km*10)/10:null;CK.fee=km!=null?feeOf(km):Math.min(3,SET.fmax);CK.eta=min!=null?Math.round((min+PREP)/5)*5:null;
@@ -365,7 +431,7 @@ async function place(){const nm=(CK.nm||"").trim(),ph=digits(CK.ph),ad=(CK.ad||"
  if(CK.out){msg="الموقع خارج منطقة الخدمة";render();return}
  if(!nm||ph.length<8||!ad){msg="يرجى تعبئة الاسم ورقم هاتف صحيح والعنوان";render();return}
  if(!U){msg="لا يوجد اتصال، حاول مرة أخرى";render();return}
- if(SET.otp&&!verified()){msg="يلزم تأكيد رقم الهاتف برمز SMS أولًا";render();return}
+ if(SET.otp!==false&&!verified()){msg="يلزم تأكيد رقم الهاتف برمز SMS أولًا";render();return}
  const LN=lines(),s=S(LN[0].sid);
  let sched=null;
  if(CK.later){if(!CK.tm){msg="اختر وقت التوصيل";render();return}
@@ -446,23 +512,19 @@ function newOrder(){if(order&&(order.s>=4||order.s<0)){try{localStorage.removeIt
 setInterval(()=>{if(view=="track"&&order&&order.s==0&&!order.sched&&ACX!=order.id&&Date.now()-order.ts>SET.timeout*60000){ACX=order.id;updateDoc(doc(db,"orders",order.id),{s:-1,cby:"t",cr:"انتهت مهلة قبول المتجر"}).catch(()=>{})}},15000);
 
 /* ---------- staff login ---------- */
+let LOGERR=false;
 async function login(){const u=(document.getElementById("un").value||"").trim().toLowerCase(),p=document.getElementById("pw").value;if(!u||!p)return;
- try{await signInWithEmailAndPassword(auth,u+DOM,p);msg=""}catch(e){msg=errm(e);render()}}
-async function setupOwner(){const u=(document.getElementById("un").value||"").trim().toLowerCase(),p=document.getElementById("pw").value;
- if(!/^[a-z0-9]{3,20}$/.test(u)||p.length<6){msg="اسم المستخدم حروف إنجليزية وأرقام (3 على الأقل) وكلمة السر 6 أحرف على الأقل";render();return}
- try{const c=await createUserWithEmailAndPassword(auth,u+DOM,p),b=writeBatch(db);
-  b.set(doc(db,"roles",c.user.uid),{role:"owner",name:u});b.set(doc(db,"meta","owner"),{uid:c.user.uid});await b.commit();
-  OWNER_SET=true;ROLE={role:"owner",name:u};startRole();render()}catch(e){msg=errm(e);render()}}
-async function logout(){try{await signOut(auth)}catch(e){}ROLE=null;trackSelf();render()}
+ try{await signInWithEmailAndPassword(auth,u+DOM,p);msg="";LOGERR=false}catch(e){const c=(e&&e.code)||"";LOGERR=true;msg=(c.includes("invalid")||c.includes("wrong-password")||c.includes("user-not-found"))?"بيانات الدخول غير صحيحة. هذه الصفحة لحسابات الإدارة فقط.":errm(e);render()}}
+function toWelcome(){LOGERR=false;msg="";try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}landing(true);if(view=="staff"&&!ROLE)view="welcome";render()}
+async function logout(){try{await signOut(auth)}catch(e){}ROLE=null;trackSelf();if(!hashAdmin())view="welcome";render()}
 function staffV(){
  if(U&&!U.isAnonymous&&!ROLE)return `<header><h1>الدخول</h1><div class="sub">هذا الحساب غير مرتبط بدور في المنصة.</div></header><div style="padding:0 16px"><button class="cta c" onclick="logout()">تسجيل الخروج</button></div>`;
  if(ROLE){
   if(ROLE.role=="owner")return ownerV();
   if(ROLE.role=="store")return adminV();
   if(ROLE.role=="driver")return driverV()}
- let h=`<header><h1>دخول الموظفين</h1><div class="sub">للمتاجر والمندوبين وصاحب المنصة</div></header><div class="card"><input id="un" placeholder="اسم المستخدم" autocapitalize="none" onkeydown="if(event.key=='Enter')document.getElementById('pw').focus()"><input id="pw" type="password" placeholder="كلمة السر" onkeydown="if(event.key=='Enter')login()"><div class="err">${esc(msg)}</div></div><div style="padding:0 16px"><button class="cta c" onclick="login()">دخول</button></div>`;
- if(OWNER_SET===false)h+=`<div class="card"><b>إعداد أول مرة</b><div class="sub">لم يُنشأ حساب لصاحب المنصة بعد. اكتب اسم المستخدم وكلمة السر أعلاه ثم اضغط الزر. يظهر هذا الخيار مرة واحدة فقط.</div><button class="add" style="margin-top:10px" onclick="setupOwner()">إنشاء حساب صاحب المنصة</button></div>`;
- return h+`<button class="back" onclick="location.hash=''">← واجهة العملاء</button>`}
+let h=`<header><h1>🔐 دخول الإدارة</h1><div class="sub">هذه الصفحة لحسابات الإدارة فقط</div></header><div class="card"><input id="un" placeholder="اسم المستخدم" autocapitalize="none" onkeydown="if(event.key=='Enter')document.getElementById('pw').focus()"><input id="pw" type="password" placeholder="كلمة السر" onkeydown="if(event.key=='Enter')login()"><div class="err">${esc(msg)}</div>${LOGERR?`<div class="sub" style="margin-top:8px">هل أنت زبون أو محل أو مندوب جديد؟ لا تحتاج إلى اسم مستخدم أو كلمة سر، سجّل برقم هاتفك من الصفحة الأولى.</div><button class="add alt" style="margin-top:8px" onclick="toWelcome()">الذهاب للصفحة الأولى</button>`:""}</div><div style="padding:0 16px"><button class="cta c" onclick="login()">دخول</button></div>`;
+ return h}
 
 /* ---------- items editor (store panel + owner) ---------- */
 const edSid=()=>ROLE&&ROLE.role=="store"?ROLE.sid:ownSel;
@@ -513,7 +575,7 @@ function adminV(){const s=S(ROLE.sid);
  else if(TAB=="items")h+=itemsEditor(ROLE.sid);
  else if(TAB=="acc")h+=storeAcc();
  else if(s)h+=`<div class="card"><b>ساعات العمل</b><div class="sub">اتركها فارغة إذا كان المتجر يعمل دائمًا</div><div class="row" style="margin-top:6px"><label>يفتح<input type="time" id="to" value="${esc(s.open||"")}"></label><label>يغلق<input type="time" id="tc" value="${esc(s.close||"")}"></label></div><input id="tp" type="tel" placeholder="رقم هاتف المتجر" value="${esc(s.phone||"")}"><input id="tm" type="number" inputmode="decimal" placeholder="الحد الأدنى للطلب (د.ل) — اتركه فارغًا لعدم التحديد" value="${esc(s.minOrder||"")}"><button class="cta c" style="margin-top:10px" onclick="saveSet()">حفظ</button></div><div class="card row"><div><b>إيقاف مؤقت</b><div class="sub">${s.paused?"المتجر متوقف الآن ولا يستقبل طلبات":"المتجر يستقبل الطلبات"}</div></div><button class="add${s.paused?" off":""}" onclick="togPause()">${s.paused?"استئناف":"إيقاف"}</button></div><div class="card sub">الحالة الآن: ${esc(stState(s))}</div>`;
- return h+`<button class="back" onclick="location.hash=''">← واجهة العملاء</button>`}
+ return h}
 
 /* ---------- driver ---------- */
 function ordSnap(q,slot){const first=FIRST[slot]!==false;FIRST[slot]=false;
@@ -549,7 +611,7 @@ function driverV(){const my=myActive(),av=ORD.filter(o=>o.s==2&&!o.dr).sort((a,b
   if(!av.length)h+=`<div class="card sub">لا توجد طلبات جاهزة</div>`;
   av.forEach(o=>{h+=dcard(o,"استلام الطلب",3)})}
  h+=`<div class="card"><b>💰 كشف الحساب</b>${perChips(PER,"setPer")}<div class="row"><span>طلبات مسلّمة</span><b>${st.n}</b></div><div class="row"><span>المبالغ المحصّلة نقدًا</span><b>${money(st.coll)} د.ل</b></div><div class="row"><span>أجرة التوصيل (لك)</span><b class="price">${money(st.fees)} د.ل</b></div><div class="row"><span>إكراميات (لك)</span><b class="price">${money(st.tips)} د.ل</b></div><div class="row"><span>المستحق تسليمه (المحصّل − أجرتك)</span><b>${money(st.sales)} د.ل</b></div><hr style="border:0;border-top:1px solid var(--bd)"><div class="row"><span>غير مُسوّى مع الإدارة</span><b class="price">${money(un.sales)} د.ل</b></div><div class="sub">${un.n} طلب بانتظار التسوية</div></div>`;
- return h+`<button class="back" onclick="location.hash=''">← واجهة العملاء</button>`}
+ return h}
 function mountDrv(){const act=myActive();if(!act.length||!document.getElementById("dmap"))return;
  const o=act[0],c=DPOS?[DPOS.lat,DPOS.lng]:(o.clat?[o.clat,o.clng]:[DLAT,DLNG]);DM=mkMap("dmap",c[0],c[1],14);DMK={};
  if(o.clat)DMK.home=L.marker([o.clat,o.clng],{icon:emo("🏠")}).addTo(DM);
@@ -588,7 +650,7 @@ function setCatImg(i){upl(async u=>{try{await setDoc(doc(db,"catimgs","c"+i),{im
 async function delCatImg(i){try{await deleteDoc(doc(db,"catimgs","c"+i))}catch(e){msg=errm(e);render()}}
 async function saveSettings(){const v=k=>parseFloat(SD[k]);const n={fbase:v("fbase"),fkm:v("fkm"),fmax:v("fmax"),radius:v("radius"),comm:v("comm"),timeout:v("timeout")};const otp=!!SD.otp;
  if(Object.values(n).some(x=>isNaN(x)||x<0)||n.fmax<=0||n.radius<=0||n.timeout<=0||n.comm>100){msg="أدخل أرقامًا صحيحة";render();return}
- try{await setDoc(doc(db,"meta","settings"),{...n,otp,support:(SD.support||"").trim()});msg="تم حفظ الإعدادات";render()}catch(e){msg=errm(e);render()}}
+ try{const b=writeBatch(db);b.set(doc(db,"meta","open"),{otp,support:(SD.support||"").trim()});b.set(doc(db,"meta","pub"),{fbase:n.fbase,fkm:n.fkm,fmax:n.fmax,radius:n.radius,timeout:n.timeout});b.set(doc(db,"meta","priv"),{comm:n.comm});b.delete(doc(db,"meta","settings"));await b.commit();msg="تم حفظ الإعدادات";render()}catch(e){msg=errm(e);render()}}
 function ownerStats(){const L=ORD.filter(o=>o.s==4&&inPer(o.ts,OPER)),can=ORD.filter(o=>o.s<0&&inPer(o.ts,OPER)).length,st=stat(L);
  let h=`<div class="card"><b>📊 الإحصائيات</b>${perChips(OPER,"setOper")}<div class="row"><span>طلبات مكتملة</span><b>${st.n}</b></div><div class="row"><span>طلبات ملغاة</span><b>${can}</b></div><div class="row"><span>المبيعات (بدون التوصيل)</span><b>${money(st.sales)} د.ل</b></div><div class="row"><span>رسوم التوصيل</span><b>${money(st.fees)} د.ل</b></div><div class="row"><span>عمولة المنصة (${SET.comm||0}%)</span><b class="price">${money(st.comm)} د.ل</b></div></div>`;
  const bs={};L.forEach(o=>{(bs[o.sid]=bs[o.sid]||[]).push(o)});
@@ -597,7 +659,7 @@ function ownerStats(){const L=ORD.filter(o=>o.s==4&&inPer(o.ts,OPER)),can=ORD.fi
  const late=ORD.filter(o=>o.s==0&&!o.sched&&Date.now()-o.ts>SET.timeout*60000);
  if(late.length)h+=`<div class="card" style="border-color:var(--warn)"><b class="err">⚠️ طلبات لم يقبلها المتجر (${late.length})</b>${late.map(o=>`<div class="sub" style="margin-top:8px">#${shortId(o.id)} · ${esc(o.sn)} · منذ ${Math.round((Date.now()-o.ts)/60000)} دقيقة ${callL((S(o.sid)||{}).phone,"📞 المتجر")}</div>`).join("")}</div>`;
  return h}
-function ownerV(){const bk=`<button class="back" onclick="location.hash=''">← واجهة العملاء</button>`;
+function ownerV(){const bk=`<button class="back" onclick="go('home')">👁 معاينة واجهة الزبون</button>`;
  let h=`<header><h1>⚙️ لوحة صاحب المنصة</h1><button class="back" style="padding:0" onclick="logout()">تسجيل الخروج</button></header>`;
  if(msg){h+=`<div class="card sub err">${esc(msg)}</div>`;msg=""}
  const s=ownSel&&S(ownSel);
@@ -606,8 +668,8 @@ function ownerV(){const bk=`<button class="back" onclick="location.hash=''">← 
   h+=`<div class="card"><b>موقع المتجر</b><div class="sub">${s.lat?"تم تحديد الموقع":"لم يُحدَّد بعد"}، اضغط على الخريطة لتغييره</div><button class="add" style="margin-top:8px" onclick="myLoc()">استخدم موقعي الحالي</button><div id="smap" class="map s"></div><button class="cta c" style="margin-top:10px" onclick="saveLoc('${s.id}')">حفظ موقع المتجر</button></div>`;
   h+=itemsEditor(s.id);
  }else{
-  if(!SD.init)Object.assign(SD,{init:1,fbase:SET.fbase,fkm:SET.fkm,fmax:SET.fmax,radius:SET.radius,comm:SET.comm||0,timeout:SET.timeout,otp:!!SET.otp,support:SET.support||""});
-  h+=ownerStats();h+=repCard();
+  if(!SD.init)Object.assign(SD,{init:1,fbase:SET.fbase,fkm:SET.fkm,fmax:SET.fmax,radius:SET.radius,comm:SET.comm||0,timeout:SET.timeout,otp:SET.otp!==false,support:SET.support||""});
+  h+=appCard();h+=ownerStats();h+=repCard();
   h+=`<div class="card"><b>📷 صور الأقسام (صور حقيقية)</b><div class="sub">ارفع صورة حقيقية لمنتجات كل قسم، تظهر على بطاقة القسم وخلفية صفحته</div>${CATS.map((c,i)=>`<div class="row" style="margin-top:10px"><div class="store" style="cursor:default">${CATIMG[c]?pic(CATIMG[c],"th"):`<div class="ic">${catOf(c).ic}</div>`}<b>${esc(c)}</b></div><div class="qty"><button class="add" onclick="setCatImg(${i})">${CATIMG[c]?"تغيير":"رفع صورة"}</button>${CATIMG[c]?`<button class="add off" onclick="delCatImg(${i})">حذف</button>`:""}</div></div>`).join("")}</div>`;
   h+=`<div class="card"><b>إضافة متجر جديد</b><input placeholder="اسم المتجر" value="${esc(D.n)}" oninput="D.n=this.value"><select onchange="D.c=this.value">${CATS.map(c=>`<option${c==D.c?" selected":""}>${c}</option>`).join("")}</select><input placeholder="مدة التوصيل (اختياري) مثل 30–45 دقيقة" value="${esc(D.t)}" oninput="D.t=this.value"><div class="sub" style="margin-top:10px">حساب دخول المتجر:</div><input placeholder="اسم المستخدم (إنجليزي)" autocapitalize="none" value="${esc(D.u)}" oninput="D.u=this.value.toLowerCase()"><input placeholder="كلمة السر (6 أحرف على الأقل)" value="${esc(D.pw)}" oninput="D.pw=this.value"><div class="row" style="margin-top:8px"><button class="add" onclick="upl(u=>{D.img=u;render()})">${D.img?"تغيير الصورة":"إضافة صورة المتجر"}</button>${pic(D.img,"th")}</div><div class="sub" style="margin-top:10px">📍 موقع المتجر (لحساب رسوم التوصيل ووقت الوصول):</div><button class="add" style="margin-top:8px" onclick="myLoc()">استخدم موقعي الحالي</button><div id="smap" class="map s"></div><button class="cta c" style="margin-top:10px" onclick="addStore()">حفظ المتجر</button></div>`;
   if(!STORES.length)h+=`<div class="card sub">لم تضف أي متجر بعد</div>`;
@@ -626,11 +688,11 @@ function chImg(id){upl(async u=>{try{await updateDoc(doc(db,"stores",id),{img:u}
 
 /* ---------- render ---------- */
 function render(){const a=document.getElementById("app"),b=document.getElementById("bar");b.style.display="none";cleanMaps();let h="";
- if(view=="home")h=home();else if(view=="store")h=storeV();else if(view=="opts")h=optsV(b);else if(view=="cart")h=cartV(b);else if(view=="checkout")h=checkoutV(b);else if(view=="track")h=trackV();else if(view=="hist")h=histV();else if(view=="acct")h=acctV();else if(view=="staff")h=staffV();
+ if(view=="home")h=home();else if(view=="store")h=storeV();else if(view=="opts")h=optsV(b);else if(view=="cart")h=cartV(b);else if(view=="checkout")h=checkoutV(b);else if(view=="track")h=trackV();else if(view=="hist")h=histV();else if(view=="acct")h=acctV();else if(view=="welcome")h=welcomeV();else if(view=="verify")h=verifyV();else if(view=="apply")h=applyV();else if(view=="pending")h=pendingV();else if(view=="loading")h=`<div class="hero"><h1>🛍️ سوق غدامس</h1><div>جارٍ التحميل…</div></div>`;else if(view=="staff")h=staffV();
  applyTheme();a.innerHTML=h;mountAll();
  if((view=="home"||view=="store")&&count()){b.style.display="block";b.innerHTML=`<button class="cta" onclick="go('cart')"><span>🛒 السلة (${count()})</span><span>${sub()} د.ل</span></button>`}}
 setInterval(()=>{if(view=="staff"&&ROLE&&ROLE.role=="owner"&&!ownSel&&!typing())render()},30000);
-Object.assign(window,{go,setCat,setQ,setQI,setSort,chg,openOpts,pickOpt,addOpt,cq,cdel,cclear,setLater,askSaveAddr,saveAddr,useAddr,delAddr,place,myLoc,resume,trackOld,reorder,newOrder,askCx,cancelMine,setRate,setSRate,sendRate,login,setupOwner,logout,setTab,setPer,setOper,adv,askCancel,doCancel,saveSet,togPause,togAvail,saveItem,editItem,togItem,delItem,drv,addStore,selStore,saveLoc,delStore,addDriver,delDriver,settleDriver,blockPh,unblock,chImg,upl,render,saveSettings,setCatImg,delCatImg,installApp,otpSend,otpVerify,googleIn,logoutCust,shareApp,toggleFav,setF,setTip,openReport,sendReport,resolveRep,P,D,CK,RT,CX,SD,OT,RP});
+Object.assign(window,{go,setCat,setQ,setQI,setSort,chg,openOpts,pickOpt,addOpt,cq,cdel,cclear,setLater,askSaveAddr,saveAddr,useAddr,delAddr,place,myLoc,resume,trackOld,reorder,newOrder,askCx,cancelMine,setRate,setSRate,sendRate,login,toWelcome,logout,setTab,setPer,setOper,adv,askCancel,doCancel,saveSet,togPause,togAvail,saveItem,editItem,togItem,delItem,drv,addStore,selStore,saveLoc,delStore,addDriver,delDriver,settleDriver,blockPh,unblock,chImg,upl,render,saveSettings,setCatImg,delCatImg,installApp,otpSend,otpVerify,chooseRole,backWelcome,guestGo,sendApp,reapply,approveApp,rejectApp,delApp,googleIn,logoutCust,shareApp,toggleFav,setF,setTip,openReport,sendReport,resolveRep,P,D,CK,RT,CX,SD,OT,RP,AP});
 route();
 </script>
 </body>
