@@ -96,8 +96,8 @@ let U=null,ROLE=null,STORES=[],ITEMS={},cat="الكل",cart={},view="home",order
 let Q="",QI="",SORT="def",HIST=[],RAT={},BLK=[],PER="all",OPER="day",ACX=null,ORDP={},FIRST={},ADR=[],CATIMG={};
 const OP={sel:{}},OT={},RP={};
 let IP=null,FAV=[],FF=false,FO=false,REP=[];
-let CHOICE="",APP=null,AUTHREADY=false,APPS=[],uMe=[];
-const AP={};
+let CHOICE="",EDIT=false,APPFIRST=true,APP=null,AUTHREADY=false,APPS=[],uMe=[];
+const AP={},AR={};
 const D={c:CATS[0]},P={},EI={},CX={},RT={n:0,c:""},SD={},CK={};
 let uStores=null,uOrder=null,uSubs=[],uSet=null,uSetS=[],uHist=null,UI={};
 let PM=null,PMK=null,PSET=null,TM=null,TMK={},DM=null,DMK={},WID=null,WL=null,lastSent=0,lastEta=0,DPOS=null,SLOC=null,TETA=null,DSIG="",ordFirst=true,AC=null;
@@ -180,7 +180,7 @@ function startRole(){
  const oq=(qr,slot)=>uSubs.push(onSnapshot(qr,q=>ordSnap(q,slot),()=>{}));
  if(ROLE.role=="store"){oq(query(collection(db,"orders"),where("sid","==",ROLE.sid)),"a");subItems(ROLE.sid,"m")}
  if(ROLE.role=="driver"){oq(query(collection(db,"orders"),where("s","==",2)),"a");oq(query(collection(db,"orders"),where("dr","==",ROLE.name)),"b")}
- if(ROLE.role=="owner"){uSubs.push(onSnapshot(query(collection(db,"roles"),where("role","==","driver")),q=>{STAFF=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{}));oq(collection(db,"orders"),"a");uSubs.push(onSnapshot(collection(db,"blocked"),q=>{BLK=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{}));uSubs.push(onSnapshot(collection(db,"reports"),q=>{REP=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.ts-a.ts);draw()},()=>{}));uSubs.push(onSnapshot(collection(db,"applications"),q=>{APPS=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.ts-b.ts);draw()},()=>{}))}
+ if(ROLE.role=="owner"){APPFIRST=true;uSubs.push(onSnapshot(query(collection(db,"roles"),where("role","==","driver")),q=>{STAFF=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{}));oq(collection(db,"orders"),"a");uSubs.push(onSnapshot(collection(db,"blocked"),q=>{BLK=q.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{}));uSubs.push(onSnapshot(collection(db,"reports"),q=>{REP=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.ts-a.ts);draw()},()=>{}));uSubs.push(onSnapshot(collection(db,"applications"),q=>{if(!APPFIRST)q.docChanges().forEach(ch=>{if(ch.type=="added"&&ch.doc.data().status=="pending")beep()});APPFIRST=false;APPS=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.ts-b.ts);draw()},()=>{}))}
 }
 onAuthStateChanged(auth,async u=>{
  U=u;ROLE=null;APP=null;uMe.forEach(f=>f());uMe=[];
@@ -207,7 +207,7 @@ function landing(force){
  if(ROLE){if(view!="staff"&&(force||!APPVIEWS.includes(view)))view="staff";return}
  const gate=["loading","welcome","verify","apply","pending","staff"].includes(view);
  if(verified()){
-  if(CHOICE=="driver"||CHOICE=="store"){if(gate||force)view=APP?"pending":"apply";return}
+  if(CHOICE=="driver"||CHOICE=="store"){if(gate||force)view=(APP&&!EDIT)?"pending":"apply";return}
   if(gate||force)view="home";return}
  if(SET.otp===false&&APPVIEWS.includes(view))return;
  if(!["welcome","verify"].includes(view))view="welcome"}
@@ -231,32 +231,36 @@ function verifyV(){const t={customer:"🛍️ دخول الزبائن",driver:"�
  if(CHOICE=="customer")h+=`<div style="padding:0 16px"><button class="add alt" style="width:100%;padding:12px" onclick="googleIn()">🔐 أو الدخول بحساب جوجل</button>${SET.otp===false?`<button class="back" onclick="guestGo()">متابعة كضيف</button>`:""}</div>`;
  return h}
 function applyV(){const store=CHOICE=="store";
- let h=`<button class="back" onclick="backWelcome()">→ رجوع</button><header style="padding-top:0"><h1>${store?"🏪 تسجيل محل أو مشروع":"🛵 تسجيل مندوب توصيل"}</h1><div class="sub">بعد إرسال الطلب تراجعه الإدارة وتتواصل معك</div></header>`;
+ let h=`<button class="back" onclick="backWelcome()">→ رجوع</button><header style="padding-top:0"><h1>${store?"🏪 تسجيل محل أو مشروع":"🛵 تسجيل مندوب توصيل"}</h1><div class="sub">${EDIT?"عدّل بياناتك ثم احفظ، وسيُراجع الطلب من جديد":"بعد إرسال الطلب تراجعه الإدارة وتتواصل معك"}</div></header>`;
  if(msg){h+=`<div class="card err">${esc(msg)}</div>`;msg=""}
  h+=`<div class="card"><b>${store?"اسم المحل أو المشروع":"الاسم الكامل"}</b><input placeholder="${store?"مثال: بقالة النخيل":"اسمك الثلاثي"}" value="${esc(AP.n)}" oninput="AP.n=this.value"><div class="sub" style="margin-top:8px">رقم هاتفك المؤكَّد: +${esc(digits(U&&U.phoneNumber))}</div></div>`;
- if(store)h+=`<div class="card"><b>القسم</b><select onchange="AP.c=this.value">${CATS.map(c=>`<option${c==(AP.c||CATS[0])?" selected":""}>${c}</option>`).join("")}</select><div class="row" style="margin-top:10px"><button class="add" onclick="upl(u=>{AP.img=u;render()})">${AP.img?"تغيير الصورة":"إضافة صورة المحل"}</button>${pic(AP.img,"th")}</div></div><div class="card"><b>📍 موقع المحل</b><div class="sub">اضغط على الخريطة أو استخدم موقعك الحالي (يلزم لحساب أجرة التوصيل)</div><button class="add" style="margin-top:8px" onclick="myLoc()">استخدم موقعي الحالي</button><div id="amap" class="map s"></div></div>`;
- else h+=`<div class="card"><b>وسيلة التوصيل</b><select onchange="AP.v=this.value">${["دراجة نارية","سيارة","دراجة هوائية"].map(c=>`<option${c==(AP.v||"دراجة نارية")?" selected":""}>${c}</option>`).join("")}</select></div>`;
- return h+`<div style="padding:0 16px"><button class="cta c" onclick="sendApp()">إرسال الطلب</button><button class="back" onclick="logout()">تسجيل الخروج</button></div>`}
+ if(store)h+=`<div class="card"><b>القسم</b><select onchange="AP.c=this.value">${CATS.map(c=>`<option${c==(AP.c||CATS[0])?" selected":""}>${c}</option>`).join("")}</select><div class="row" style="margin-top:10px"><button class="add" onclick="upl(u=>{AP.img=u;render()})">${AP.img?"تغيير الصورة":"إضافة صورة المحل"}</button>${pic(AP.img,"th")}</div></div><div class="card"><b>⏰ ساعات العمل ومدة التوصيل</b><div class="row" style="margin-top:6px"><label>يفتح<input type="time" value="${esc(AP.open||"")}" oninput="AP.open=this.value"></label><label>يغلق<input type="time" value="${esc(AP.close||"")}" oninput="AP.close=this.value"></label></div><input placeholder="مدة التوصيل المتوقعة مثل 30–45 دقيقة" value="${esc(AP.t||"")}" oninput="AP.t=this.value"><div class="sub">يمكنك تغييرها لاحقًا من لوحة محلك</div></div><div class="card"><b>📍 موقع المحل</b><div class="sub">اضغط على الخريطة أو استخدم موقعك الحالي (يلزم لحساب أجرة التوصيل)</div><button class="add" style="margin-top:8px" onclick="myLoc()">استخدم موقعي الحالي</button><div id="amap" class="map s"></div></div>`;
+ else h+=`<div class="card"><b>وسيلة التوصيل</b><select onchange="AP.v=this.value">${["دراجة نارية","سيارة","دراجة هوائية"].map(c=>`<option${c==(AP.v||"دراجة نارية")?" selected":""}>${c}</option>`).join("")}</select></div><div class="card"><b>🪪 صورة الهوية</b><div class="sub">تراها الإدارة فقط وتُحذف بعد المراجعة</div><div class="row" style="margin-top:8px"><button class="add" onclick="upl(u=>{AP.id=u;render()},900)">${AP.id?"تغيير الصورة":"رفع صورة الهوية"}</button>${pic(AP.id,"th")}</div></div>`;
+ return h+`<div style="padding:0 16px"><button class="cta c" onclick="sendApp()">${EDIT?"حفظ التعديل":"إرسال الطلب"}</button>${EDIT?`<button class="back" onclick="cancelEdit()">إلغاء التعديل</button>`:""}<button class="back" onclick="logout()">تسجيل الخروج</button></div>`}
 async function sendApp(){const store=CHOICE=="store";
  if((AP.n||"").trim().length<2){msg="اكتب الاسم";render();return}
  if(store&&!AP.lat){msg="حدّد موقع المحل على الخريطة";render();return}
+ if(!store&&!AP.id){msg="ارفع صورة هويتك";render();return}
  if(!U||!U.phoneNumber){msg="يلزم تأكيد رقم الهاتف أولًا";render();return}
  const d={type:store?"store":"driver",name:AP.n.trim(),phone:digits(U.phoneNumber),status:"pending",ts:Date.now()};
- if(store){d.cat=AP.c||CATS[0];if(AP.img)d.img=AP.img;d.lat=AP.lat;d.lng=AP.lng}else d.v=AP.v||"دراجة نارية";
- try{await setDoc(doc(db,"applications",U.uid),d);APP=d;clr(AP);landing(true);render()}catch(e){msg=errm(e);render()}}
+ if(store){d.cat=AP.c||CATS[0];if(AP.img)d.img=AP.img;d.lat=AP.lat;d.lng=AP.lng;if(AP.open)d.open=AP.open;if(AP.close)d.close=AP.close;if((AP.t||"").trim())d.t=AP.t.trim().slice(0,50)}else{d.v=AP.v||"دراجة نارية";d.idimg=AP.id}
+ try{await setDoc(doc(db,"applications",U.uid),d);APP=d;clr(AP);EDIT=false;landing(true);render()}catch(e){msg=errm(e);render()}}
 function pendingV(){const rej=APP&&APP.status=="rejected";
- return `<div class="hero"><h1>${rej?"❌ تم رفض الطلب":"⏳ طلبك قيد المراجعة"}</h1><div>${esc(APP&&APP.name||"")}</div></div><div class="card sub">${rej?"عذرًا، لم تتم الموافقة على طلبك. يمكنك التواصل مع الإدارة أو تقديم طلب جديد.":"استلمنا طلبك وستراجعه الإدارة قريبًا. عند الموافقة تُفتح لك لوحتك هنا تلقائيًا، ويمكنك إغلاق الصفحة والعودة لاحقًا."}</div>${SET.support?`<div class="card">${callL(SET.support,"📞 اتصال بالإدارة")} &nbsp; ${waL(SET.support,"💬 واتساب")}</div>`:""}<div style="padding:0 16px">${rej?`<button class="cta c" onclick="reapply()">تقديم طلب جديد</button>`:""}<button class="back" onclick="logout()">تسجيل الخروج</button></div>`}
+ return `<div class="hero"><h1>${rej?"❌ تم رفض الطلب":"⏳ طلبك قيد المراجعة"}</h1><div>${esc(APP&&APP.name||"")}</div></div><div class="card sub">${rej?"عذرًا، لم تتم الموافقة على طلبك."+(APP.rr?"<br><b>السبب:</b> "+esc(APP.rr):""):"استلمنا طلبك وستراجعه الإدارة قريبًا. عند الموافقة تُفتح لك لوحتك هنا تلقائيًا، ويمكنك إغلاق الصفحة والعودة لاحقًا."}</div>${SET.support?`<div class="card">${callL(SET.support,"📞 اتصال بالإدارة")} &nbsp; ${waL(SET.support,"💬 واتساب")}</div>`:""}<div style="padding:0 16px"><button class="cta c" onclick="editApp()">${rej?"تعديل الطلب وإعادة الإرسال":"✏️ تعديل الطلب"}</button><button class="back" onclick="logout()">تسجيل الخروج</button></div>`}
+function editApp(){if(!APP)return;clr(AP);Object.assign(AP,{n:APP.name,c:APP.cat,img:APP.img,lat:APP.lat,lng:APP.lng,v:APP.v,open:APP.open,close:APP.close,t:APP.t,id:APP.idimg});EDIT=true;landing(true);render()}
+function cancelEdit(){EDIT=false;clr(AP);landing(true);render()}
 async function reapply(){try{await deleteDoc(doc(db,"applications",U.uid))}catch(e){}APP=null;landing(true);render()}
 function appCard(){if(!APPS.length)return"";const n=APPS.filter(a=>a.status!="rejected").length;
- return `<div class="card" style="border-color:var(--pri)"><b>📝 طلبات التسجيل (${n})</b>${APPS.map(a=>`<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)"><div class="row"><b>${a.type=="store"?"🏪 محل":"🛵 مندوب"} · ${esc(a.name)}</b>${a.status=="rejected"?`<span class="tag off">مرفوض</span>`:""}</div><div class="sub">+${esc(a.phone)} ${callL(a.phone,"📞")} ${waL(a.phone,"💬")}${a.cat?` · ${esc(a.cat)}`:""}${a.v?` · ${esc(a.v)}`:""}</div>${pic(a.img,"th")}<div class="qty" style="justify-content:flex-start;margin-top:8px">${a.status=="rejected"?`<button class="add off" onclick="delApp('${a.id}')">حذف</button>`:`<button class="add" onclick="approveApp('${a.id}')">قبول</button><button class="add off" onclick="rejectApp('${a.id}')">رفض</button>`}</div></div>`).join("")}</div>`}
+ return `<div class="card" style="border-color:var(--pri)"><b>📝 طلبات التسجيل (${n})</b>${APPS.map(a=>`<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)"><div class="row"><b>${a.type=="store"?"🏪 محل":"🛵 مندوب"} · ${esc(a.name)}</b>${a.status=="rejected"?`<span class="tag off">مرفوض</span>`:""}</div><div class="sub">+${esc(a.phone)} ${callL(a.phone,"📞")} ${waL(a.phone,"💬")}${a.cat?` · ${esc(a.cat)}`:""}${a.v?` · ${esc(a.v)}`:""}</div>${a.open?`<div class="sub">⏰ ${esc(a.open)} – ${esc(a.close||"")}${a.t?` · ${esc(a.t)}`:""}</div>`:(a.t?`<div class="sub">${esc(a.t)}</div>`:"")}${pic(a.img,"th")}${a.idimg?`<div class="sub" style="margin-top:6px">🪪 صورة الهوية:</div><img src="${a.idimg}" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#eef6fa" alt="">`:""}<div class="qty" style="justify-content:flex-start;margin-top:8px">${a.status=="rejected"?`<button class="add off" onclick="delApp('${a.id}')">حذف</button>`:`<button class="add" onclick="approveApp('${a.id}')">قبول</button><button class="add off" onclick="askRej('${a.id}')">رفض</button>`}</div>${AR.id==a.id?`<div style="margin-top:8px"><textarea rows="2" placeholder="سبب الرفض (يراه المتقدم)" oninput="AR.r=this.value">${esc(AR.r)}</textarea><button class="add off" style="margin-top:8px" onclick="rejectApp('${a.id}')">تأكيد الرفض</button></div>`:""}</div>`).join("")}</div>`}
 async function approveApp(id){const a=APPS.find(x=>x.id==id);if(!a)return;
  try{if(a.type=="driver"){let nm=a.name;if(STAFF.some(x=>x.name==nm))nm=nm+" "+digits(a.phone).slice(-3);
    await setDoc(doc(db,"roles",id),{role:"driver",name:nm,phone:digits(a.phone),avail:true})}
   else{const sid=doc(collection(db,"stores")).id;
-   await setDoc(doc(db,"stores",sid),{n:a.name,c:a.cat||CATS[0],t:"30–45 دقيقة",img:a.img||"",ts:Date.now(),phone:digits(a.phone),...(a.lat?{lat:a.lat,lng:a.lng}:{})});
+   await setDoc(doc(db,"stores",sid),{n:a.name,c:a.cat||CATS[0],t:a.t||"30–45 دقيقة",open:a.open||"",close:a.close||"",img:a.img||"",ts:Date.now(),phone:digits(a.phone),...(a.lat?{lat:a.lat,lng:a.lng}:{})});
    await setDoc(doc(db,"roles",id),{role:"store",sid,name:a.name,phone:digits(a.phone)})}
   await deleteDoc(doc(db,"applications",id));msg="تم قبول الطلب وفُتحت للمتقدّم لوحته";render()}catch(e){msg=errm(e);render()}}
-async function rejectApp(id){try{await updateDoc(doc(db,"applications",id),{status:"rejected"})}catch(e){msg=errm(e);render()}}
+function askRej(id){AR.id=id;AR.r="";render()}
+async function rejectApp(id){try{await updateDoc(doc(db,"applications",id),{status:"rejected",rr:(AR.r||"").trim().slice(0,200)||"لم تتم الموافقة على الطلب"});clr(AR);render()}catch(e){msg=errm(e);render()}}
 async function delApp(id){try{await deleteDoc(doc(db,"applications",id))}catch(e){msg=errm(e);render()}}
 
 /* ---------- install app + phone verification ---------- */
@@ -692,7 +696,7 @@ function render(){const a=document.getElementById("app"),b=document.getElementBy
  applyTheme();a.innerHTML=h;mountAll();
  if((view=="home"||view=="store")&&count()){b.style.display="block";b.innerHTML=`<button class="cta" onclick="go('cart')"><span>🛒 السلة (${count()})</span><span>${sub()} د.ل</span></button>`}}
 setInterval(()=>{if(view=="staff"&&ROLE&&ROLE.role=="owner"&&!ownSel&&!typing())render()},30000);
-Object.assign(window,{go,setCat,setQ,setQI,setSort,chg,openOpts,pickOpt,addOpt,cq,cdel,cclear,setLater,askSaveAddr,saveAddr,useAddr,delAddr,place,myLoc,resume,trackOld,reorder,newOrder,askCx,cancelMine,setRate,setSRate,sendRate,login,toWelcome,logout,setTab,setPer,setOper,adv,askCancel,doCancel,saveSet,togPause,togAvail,saveItem,editItem,togItem,delItem,drv,addStore,selStore,saveLoc,delStore,addDriver,delDriver,settleDriver,blockPh,unblock,chImg,upl,render,saveSettings,setCatImg,delCatImg,installApp,otpSend,otpVerify,chooseRole,backWelcome,guestGo,sendApp,reapply,approveApp,rejectApp,delApp,googleIn,logoutCust,shareApp,toggleFav,setF,setTip,openReport,sendReport,resolveRep,P,D,CK,RT,CX,SD,OT,RP,AP});
+Object.assign(window,{go,setCat,setQ,setQI,setSort,chg,openOpts,pickOpt,addOpt,cq,cdel,cclear,setLater,askSaveAddr,saveAddr,useAddr,delAddr,place,myLoc,resume,trackOld,reorder,newOrder,askCx,cancelMine,setRate,setSRate,sendRate,login,toWelcome,logout,editApp,cancelEdit,askRej,setTab,setPer,setOper,adv,askCancel,doCancel,saveSet,togPause,togAvail,saveItem,editItem,togItem,delItem,drv,addStore,selStore,saveLoc,delStore,addDriver,delDriver,settleDriver,blockPh,unblock,chImg,upl,render,saveSettings,setCatImg,delCatImg,installApp,otpSend,otpVerify,chooseRole,backWelcome,guestGo,sendApp,reapply,approveApp,rejectApp,delApp,googleIn,logoutCust,shareApp,toggleFav,setF,setTip,openReport,sendReport,resolveRep,P,D,CK,RT,CX,SD,OT,RP,AP,AR});
 route();
 </script>
 </body>
